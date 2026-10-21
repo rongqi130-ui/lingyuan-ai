@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: prompt_studio
+      MYSQL_USER: prompt_studio
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:8008:8008"
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: prompt_studio
+      DB_USER: prompt_studio
+      DB_PASSWORD: ${DB_PASSWORD}
+      COMFY_URL: ${DOCKER_COMFY_URL:-http://host.docker.internal:8188}
+      APP_ORIGINS: ${APP_ORIGINS:-http://127.0.0.1:8008,http://localhost:8008}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
+      LOGIN_GEO_LOOKUP: ${LOGIN_GEO_LOOKUP:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - image-data:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  mysql-data:
+  image-data:

@@ -1,0 +1,85 @@
+# Run from the project root with --env-file deploy/.env.production.
+name: lingyuan-production
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: prompt_studio
+      MYSQL_USER: prompt_studio
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h127.0.0.1 -u\"$$MYSQL_USER\" -D\"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+  web:
+    build: .
+    restart: unless-stopped
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8008", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "172.30.88.10"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: prompt_studio
+      DB_USER: prompt_studio
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      COMFY_URL: ${COMFY_URL:?Set COMFY_URL reachable from the web container}
+      APP_ORIGINS: https://${APP_DOMAIN:?Set APP_DOMAIN without https://}
+      COOKIE_SECURE: "1"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
+      LOGIN_GEO_LOOKUP: ${LOGIN_GEO_LOOKUP:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - image-data:/app/storage
+    networks:
+      - frontend
+      - database
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request,sys; r=json.load(urllib.request.urlopen('http://127.0.0.1:8008/api/health', timeout=8)); sys.exit(0 if r.get('database') else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      frontend:
+        ipv4_address: 172.30.88.10
+    depends_on:
+      web:
+        condition: service_healthy
+networks:
+  frontend:
+    ipam:
+      config:
+        - subnet: 172.30.88.0/24
+  database:
+    internal: true
+volumes:
+  mysql-data:
+  image-data:
+  caddy-data:
+  caddy-config:

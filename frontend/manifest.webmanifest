@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "灵元造境 AI",
+  "short_name": "灵元造境",
+  "description": "中文描述创意，生成图像与视频；跨设备查看个人作品。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/#create",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111310",
+  "theme_color": "#111310",
+  "categories": ["graphics", "photo", "productivity"],
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "开始创作", "url": "/#create", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]},
+    {"name": "我的作品", "url": "/#history", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]}
+  ]
+}

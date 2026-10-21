@@ -1,0 +1,14 @@
+.runtime
+.venv
+.env
+**/.env
+**/.env.production
+deploy
+.pytest_cache
+share-url.txt
+.git
+storage
+tests
+test-results
+__pycache__
+*.pyc

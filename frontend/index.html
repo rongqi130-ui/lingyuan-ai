@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="灵元造境 AI">
+  <meta name="theme-color" content="#111310">
+  <meta name="description" content="灵元造境 AI：AI 图像与视频创作平台，让灵感生成画面。">
+  <title>灵元造境 AI · 图像与视频创作平台</title>
+  <link rel="icon" href="/favicon.svg?v=lingyuan1" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css?v=accountfallback3">
+  <script src="/app.js?v=accountmenu4" defer></script>
+  <script src="/pwa.js?v=1" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到创作区</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <a class="brand" href="#create" aria-label="灵元造境 AI首页"><img class="brand-mark" src="/logo.svg?v=lingyuan1" alt="" width="42" height="42"><span class="brand-copy"><span>灵元造境 <b class="brand-ai">AI</b></span><small>AI 图像与视频创作平台</small></span></a>
+      <div class="sidebar-section">工作空间</div>
+      <nav>
+        <a href="#create" class="nav-item active" id="nav-create"><span class="nav-symbol" aria-hidden="true">✳</span>创作工作台<span class="nav-key">01</span></a>
+        <a href="#history" class="nav-item" id="nav-history"><span class="nav-symbol" aria-hidden="true">▦</span>我的作品<span class="nav-key">02</span></a>
+        <a href="#trash" class="nav-item" id="nav-trash"><span class="nav-symbol" aria-hidden="true">♲</span>回收站<span class="nav-key">03</span></a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="model-card"><span class="eyebrow">当前模型</span><strong>Z-Image Turbo</strong><span>文生图 · 轻量快速生成</span></div>
+        <div class="account-area">
+          <div class="account-row"><button class="user-button" id="account-button"><span class="avatar" id="avatar">访</span><span><strong id="user-name">访客</strong><small id="user-subtitle">登录后保存你的创作</small></span></button><button type="button" id="account-more" class="account-more" aria-label="账户选项" aria-expanded="false" aria-controls="account-menu">⋯</button></div>
+          <div id="account-menu" class="account-menu" hidden>
+            <button type="button" id="account-profile">个人主页</button>
+            <button type="button" id="install-app-button">安装应用</button>
+            <button type="button" id="login-history-button" hidden>登录记录</button>
+            <button type="button" id="password-button" hidden>修改密码</button>
+            <button type="button" id="logout-button" hidden>退出登录</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar"><div class="breadcrumb">个人工作空间<span>/</span><strong id="breadcrumb-current">创作工作台</strong></div><div class="connection" id="connection"><span class="status-dot" aria-hidden="true"></span><span id="connection-text">正在检查服务</span><button class="text-button" id="recheck">重新检查</button></div></header>
+      <main id="main">
+        <div id="pwa-offline-notice" class="notice" role="status" hidden>当前设备已离线。生成和查看历史需要联网；已提交的任务可能仍在服务器继续。</div>
+        <div id="pwa-update-notice" class="notice" role="status" hidden>应用更新已准备好。请先保存未提交的描述和图片，再刷新页面。<button id="pwa-update-now" class="secondary-button" type="button">刷新应用</button></div>
+        <div id="setup-notice" class="notice" hidden role="status"></div>
+        <section id="create-view" aria-labelledby="create-title">
+          <div class="page-heading"><div><p class="eyebrow">CREATE / 01</p><h1 id="create-title">让灵感，有迹可循<span class="accent">。</span></h1><p class="muted">写下你的想象，剩下的交给图像。</p></div><span class="version-tag">IMAGE STUDIO</span></div>
+          <div class="workspace">
+            <form class="composer panel" id="generate-form">
+              <div class="panel-header"><h2>创作设置</h2><span class="small muted">01 — 描述画面</span></div>
+              <label for="mode">创作模式</label><select id="mode" name="mode"><option value="text_to_image">文生图</option><option value="image_to_video">图生视频 · Wan</option></select>
+              <div id="video-input" hidden><label for="input-image">首帧图片</label><input id="input-image" type="file" accept="image/png,image/jpeg,image/webp"><p class="small muted">PNG / JPEG / WebP，最大 10 MB。输出为 832 × 480，视频时长可选。</p><img id="input-preview" alt="首帧预览" hidden><label for="duration">视频时长</label><select id="duration"><option value="3">约 3 秒 · 快速试作</option><option value="5">约 5 秒 · 更长片段</option></select></div>
+              <div class="field-header"><label for="prompt">中文画面描述</label><span id="prompt-count" class="small muted">0 / 3000</span></div>
+              <textarea id="prompt" name="prompt" rows="7" maxlength="3000" required placeholder="描述主体、环境、光线与风格。&#10;&#10;例如：一座被云海环绕的未来城市，日出时分，柔和的金色光线，广角镜头，电影质感。"></textarea>
+              <div class="prompt-footer"><span class="small muted">填写中文，生成时自动完善画面描述</span><button type="button" class="text-button" id="example-button">试试灵感</button></div>
+              <p class="small muted prompt-processing-note">仅需填写中文。智能优化暂不可用时，自动使用原文继续生成。优化服务仅接收本次文字描述。</p>
+              <fieldset class="ratios"><legend>画面比例</legend><div class="ratio-options">
+                <label class="ratio"><input type="radio" name="ratio" value="1024,1024" checked><span><i class="ratio-shape square" aria-hidden="true"></i><strong>1:1</strong><small>方形</small></span></label>
+                <label class="ratio"><input type="radio" name="ratio" value="768,1152"><span><i class="ratio-shape portrait" aria-hidden="true"></i><strong>2:3</strong><small>竖幅</small></span></label>
+                <label class="ratio"><input type="radio" name="ratio" value="1152,768"><span><i class="ratio-shape landscape" aria-hidden="true"></i><strong>3:2</strong><small>横幅</small></span></label>
+                <label class="ratio"><input type="radio" name="ratio" value="1344,768"><span><i class="ratio-shape wide" aria-hidden="true"></i><strong>7:4</strong><small>宽屏</small></span></label>
+              </div></fieldset>
+              <details class="advanced"><summary>创作偏好<span class="small muted">生成档位 / 画面变化</span></summary>
+                <div class="advanced-fields"><div><label for="quality">生成档位</label><select id="quality"><option value="fast">快速试作</option><option value="standard" selected>标准生成</option><option value="detailed">细致生成</option></select><input id="steps" type="hidden" value="8"><small class="muted" id="steps-hint">标准档兼顾等待时间与效果</small></div>
+                <div><label for="variation">画面变化</label><select id="variation"><option value="random">每次随机</option><option value="fixed">固定画面编号</option></select><div id="seed-field" hidden><label for="seed">画面编号</label><input id="seed" type="number" min="0" max="9007199254740991" step="1" placeholder="填写或复用作品编号"><small class="muted">同一编号与设置可用于尝试复现</small></div></div></div>
+              </details>
+              <div class="compose-bottom"><div class="output-spec"><span>输出规格</span><strong id="output-spec">1024 × 1024 · 1 张</strong></div><button type="submit" id="generate-button" class="primary-button"><span aria-hidden="true">✳</span><span id="generate-label">生成图像</span><kbd>Ctrl ↵</kbd></button><p class="small muted centered" id="save-hint">登录后，作品将自动保存至个人历史</p></div>
+            </form>
+            <section class="preview panel" aria-labelledby="preview-title">
+              <div class="panel-header"><h2 id="preview-title">图像预览</h2><span class="small muted" id="preview-meta">你的下一幅作品，从这里开始</span></div>
+              <div class="preview-stage" id="preview-stage">
+                <div class="empty-preview" id="empty-preview"><div class="empty-frame" aria-hidden="true"><span>✳</span></div><h3>想象，即将显影</h3><p>在左侧描述一个画面<br>让第一幅作品成为灵感的起点</p><span class="canvas-tag">YOUR IMAGINATION, IN FRAME</span></div>
+                <video id="result-video" controls playsinline preload="metadata" hidden></video>
+                <img id="result-image" alt="生成的图像" hidden>
+                <div class="generation-status" id="generation-status" hidden><span class="status-badge" id="job-status-label">排队中</span><h3 id="job-message">等待生成</h3><p id="job-description">页面关闭后，任务仍会继续</p><progress id="job-progress" max="100" value="0" aria-label="生成进度"></progress><span class="small muted" id="job-percent">等待服务开始处理</span></div>
+              </div>
+              <div class="preview-toolbar"><div><span class="tiny-label">OUTPUT</span><span id="result-caption" class="small muted">生成后可查看原图与下载</span></div><div class="toolbar-actions"><button type="button" id="stop-generation" class="secondary-button danger-button" hidden>终止生成</button><button type="button" id="reuse-button" class="secondary-button" hidden>复用参数</button><a id="download-button" class="secondary-button" hidden download>下载原图</a></div></div>
+              <p id="optimization-warning" class="optimization-warning" role="status" hidden>本次未完成智能优化，已使用原始描述继续生成。</p>
+              <div id="result-details" class="result-details" hidden></div>
+            </section>
+          </div>
+          <footer class="workspace-footer"><span>灵感由你定义。</span><span>灵元造境 AI / 创造所想</span></footer>
+        </section>
+        <section id="profile-view" hidden aria-labelledby="profile-title">
+          <div class="page-heading"><div><p class="eyebrow">MY SPACE / 04</p><h1 id="profile-title">你的每一天，都在成长。</h1><p class="muted">管理个人资料，记录创作旅程。</p></div></div>
+          <div id="profile-guest" class="panel history-empty"><h2>开启你的个人空间</h2><p>登录后设置头像，签到获得成长经验。</p><button id="profile-login" class="primary-button">登录 / 注册</button></div>
+          <p id="profile-error" class="error-text" role="alert"></p>
+          <div id="profile-content" hidden>
+            <div class="profile-layout">
+              <form id="profile-form" class="panel profile-card">
+                <p class="eyebrow">PROFILE</p><h2>个人资料</h2>
+                <div class="profile-identity"><span id="profile-avatar" class="profile-avatar"></span><div><strong id="profile-username"></strong><p class="small muted">你的专属创作空间</p></div></div>
+                <label for="profile-avatar-file">更换头像</label><input id="profile-avatar-file" type="file" accept="image/png,image/jpeg,image/webp"><p class="small muted">不超过 2 MB，保存时居中裁剪为方形。</p>
+                <button id="profile-remove-avatar" class="text-button" type="button">恢复默认头像</button>
+                <label for="profile-gender">性别</label><select id="profile-gender"><option value="private">保密</option><option value="male">男</option><option value="female">女</option><option value="other">其他</option><option value="walmart_bag">沃尔玛购物袋</option><option value="helicopter">武装直升机</option></select>
+                <p id="profile-save-error" class="error-text" role="alert"></p><button id="profile-save" class="primary-button" type="submit">保存资料</button>
+              </form>
+              <div class="panel profile-card growth-card">
+                <p class="eyebrow">GROWTH / 每一天的积累</p><div class="level-heading"><h2 id="profile-level">Lv.1</h2><span id="profile-checkin-status" class="status-badge"></span></div>
+                <p id="profile-experience" class="muted"></p><progress id="profile-progress" max="100" value="0" aria-label="等级经验进度"></progress><p id="profile-next-level" class="small muted"></p>
+                <div class="growth-stats"><div><strong id="profile-streak">0</strong><span>连续签到 / 天</span></div><div><strong id="profile-multiplier">1×</strong><span>当前经验倍率</span></div><div><strong id="profile-next-reward">10</strong><span id="profile-next-reward-label">下次签到经验</span></div></div>
+                <p class="small muted">每天首次登录或打开网站自动签到，按北京时间计算。漏签后连续天数重新计算，已获得的等级与经验保留。</p>
+                <div class="reward-tiers"><span>1–6 天<b>10 经验</b></span><span>7–14 天<b>12 经验 · 1.2×</b></span><span>15–30 天<b>15 经验 · 1.5×</b></span><span>31 天起<b>18 经验 · 1.8×</b></span></div>
+                <p class="small muted">初始等级 Lv.1，每累计 100 经验提升一级，等级由系统自动计算。</p>
+              </div>
+            </div>
+            <div class="panel profile-card checkin-card"><div class="panel-header"><h2>最近签到</h2><span class="small muted">最近 31 次记录 · 北京时间</span></div><div id="profile-checkin-history" class="checkin-list"></div></div>
+            <div class="profile-security"><button id="profile-logins" class="secondary-button">查看登录记录</button><button id="profile-password" class="secondary-button">修改密码</button></div>
+          </div>
+        </section>
+        <section id="history-view" aria-labelledby="history-title" hidden>
+          <div class="page-heading"><div><p class="eyebrow">COLLECTION / 02</p><h1 id="history-title">我的作品<span class="accent">。</span></h1><p class="muted" id="history-summary">每一次想象，都值得留存。</p></div><button class="secondary-button" id="refresh-history">刷新作品</button></div>
+          <div id="history-empty" class="history-empty panel"><span class="empty-icon" aria-hidden="true">▦</span><h2>你的创作收藏夹</h2><p class="muted" id="history-empty-text">登录后查看属于你的生成记录。</p><button class="primary-button" id="history-start">开始创作</button></div>
+          <div class="history-grid" id="history-grid"></div>
+          <div class="pagination" id="pagination" hidden><button id="previous-page" class="secondary-button">上一页</button><span id="page-label"></span><button id="next-page" class="secondary-button">下一页</button></div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <h2 id="delete-title">永久删除这条记录？</h2>
+    <p id="delete-description" class="muted">将删除网站中的历史记录和保存的图片、视频，无法恢复。ComfyUI 中的原始文件不受影响。</p>
+    <p id="delete-error" class="error-text" role="alert"></p>
+    <div class="delete-actions"><button id="cancel-delete" class="secondary-button" autofocus>取消</button><button id="confirm-delete" class="secondary-button danger-button">永久删除</button></div>
+  </dialog>
+  <dialog id="auth-dialog" aria-labelledby="auth-title">
+    <button class="dialog-close" id="close-auth" aria-label="关闭登录窗口">×</button>
+    <div class="auth-brand"><img class="brand-mark" src="/logo.svg?v=lingyuan1" alt="" width="42" height="42"><span class="eyebrow">灵元造境 AI</span></div>
+    <h2 id="auth-title">欢迎回到灵元造境 AI</h2><p id="auth-subtitle" class="muted">登录，继续你的下一次想象。</p>
+    <div class="auth-tabs"><button id="login-tab" class="active" type="button" aria-pressed="true">登录</button><button id="register-tab" type="button" aria-pressed="false">注册账号</button></div>
+    <form id="auth-form"><label for="username">用户名</label><input id="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]+" placeholder="3–32 位字母、数字或下划线"><label for="password">密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="至少 8 位字符"><button type="button" id="toggle-password" class="text-button" aria-label="显示密码">显示</button></div><label class="remember-option"><input type="checkbox" id="remember-me">保持登录 7 天</label><p class="small muted">仅在自己的设备上勾选；未勾选时本次会话最长 12 小时。</p><p id="auth-error" class="error-text" role="alert"></p><button id="auth-submit" class="primary-button" type="submit">登录</button></form><p class="auth-note small muted">你的提示词、图片、视频和创作记录，仅自己可见。</p>
+  </dialog>
+  <dialog id="remember-dialog" aria-labelledby="remember-title"><h2 id="remember-title">已开启保持登录</h2><p id="remember-details" class="muted"></p><p class="small muted">有效期为 7 天。主动退出或修改密码后，登录状态将失效。</p><div class="delete-actions"><button id="remember-ok" class="primary-button">我知道了</button></div></dialog>
+  <dialog id="password-dialog" aria-labelledby="password-title"><button class="dialog-close" id="close-password" aria-label="关闭修改密码">×</button><h2 id="password-title">修改密码</h2><p class="muted">修改成功后，所有设备都需要重新登录。</p><form id="password-form"><label for="current-password">原密码</label><input id="current-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required><label for="new-password">新密码</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="至少 8 位字符"><label for="confirm-password">确认新密码</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><p id="password-error" class="error-text" role="alert"></p><button id="password-submit" class="primary-button">确认修改</button></form></dialog>
+  <dialog id="login-history-dialog" aria-labelledby="login-history-title">
+    <button class="dialog-close" id="close-login-history" aria-label="关闭登录记录">×</button>
+    <p class="eyebrow">ACCOUNT / SECURITY</p><h2 id="login-history-title">登录记录</h2>
+    <p class="muted small">仅你可见，记录成功登录及注册。时间按当前设备时区显示。</p>
+    <p class="muted small">地点为 IP 大致位置，可能受代理或 VPN 影响；设备信息由浏览器提供，不能唯一识别设备。从功能上线后开始记录。</p>
+    <p class="muted small">公网 IP 由 IPWhois 查询地点，不发送账号、密码或设备信息。</p>
+    <div id="login-records" aria-live="polite"></div>
+    <div class="pagination"><button id="login-records-prev" class="secondary-button">上一页</button><span id="login-records-page"></span><button id="login-records-next" class="secondary-button">下一页</button></div>
+  </dialog>
+  <dialog id="install-app-dialog" aria-labelledby="install-app-title">
+    <button id="close-install-app" class="dialog-close" aria-label="关闭安装说明">×</button>
+    <div class="auth-brand"><img src="/logo.svg" width="48" height="48" alt=""><span class="eyebrow">灵元造境 AI</span></div>
+    <h2 id="install-app-title">把创作空间装进设备</h2>
+    <p id="pwa-install-message" class="muted"></p>
+    <p class="install-guide"><strong>安卓手机</strong><br>在 Chrome 或 Edge 打开网站，选择浏览器菜单中的“安装应用”或“添加到主屏幕”。</p>
+    <p class="install-guide"><strong>Windows 电脑</strong><br>在 Edge 或 Chrome 打开网站，点击地址栏安装图标，或在浏览器菜单中找到“安装此站点为应用”。</p>
+    <p class="small muted">使用同一个网站地址和账号，即可在各端查看作品。安装后生成仍需联网；临时网址变化后，需要从新网址重新安装。</p>
+    <button id="pwa-install-action" class="primary-button" type="button" hidden>安装到此设备</button>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
