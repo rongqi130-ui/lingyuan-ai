@@ -1,9 +1,13 @@
+# 浏览器验收：使用独立临时 Chrome 配置检查安装条件、手机宽度、离线重连和私人接口不缓存。
 """Local PWA smoke check. Does not submit generation jobs or access secrets."""
+# 异步任务与等待工具：网络等待时可以让其他任务继续执行，不代表 CPU 代码自动并行。
 import asyncio
 import tempfile
+# Path 用对象拼接和解析路径，避免手写不同系统的路径分隔符。
 from pathlib import Path
 from playwright.async_api import async_playwright
 
+# 执行本文件描述的浏览器检查；检查失败会抛出断言或操作异常，不能当作成功。
 async def main():
     async with async_playwright() as p:
         profile = tempfile.TemporaryDirectory(prefix='lingyuan-pwa-')

@@ -1,3 +1,4 @@
+// 使用 Node 内置测试框架与 VM，模拟缓存、网络及生命周期；无需安装真实 PWA 就能检查缓存边界。
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -5,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../frontend/sw.js'), 'utf8');
 
+// 在 Node VM 中模拟 Service Worker 环境，用可控网络和内存缓存测试行为，不访问真实用户数据。
 function worker(network = async () => { throw new Error('Offline'); }) {
   const handlers = {}, stores = new Map();
   let claimed = 0, skipped = 0;
@@ -26,7 +28,9 @@ function worker(network = async () => { throw new Error('Offline'); }) {
       clients: {claim: async () => claimed++}, skipWaiting: () => skipped++},
     caches, URL, Response, fetch: network,
   });
+  // 捕获 waitUntil 接收的 Promise 并等待，模拟浏览器等待生命周期任务完成。
   async function lifecycle(name) { let pending; handlers[name]({waitUntil: promise => pending = promise}); await pending; }
+  // 模拟 fetch 事件；未调用 respondWith 表示 Service Worker 放行，由浏览器正常请求。
   function request(url, extra = {}) {
     let result;
     handlers.fetch({request: {method: 'GET', url: 'https://studio.example' + url, mode: 'cors', ...extra}, respondWith: response => result = response});

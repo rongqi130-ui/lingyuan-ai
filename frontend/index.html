@@ -1,8 +1,12 @@
 <!doctype html>
+<!-- 页面主要语言是中文，供浏览器与屏幕阅读器使用。 -->
 <html lang="zh-CN">
+<!-- head 存放元信息与资源引用；实际页面布局在 body。 -->
 <head>
   <meta charset="utf-8">
+  <!-- 手机视口按设备宽度显示；viewport-fit=cover 配合 CSS 安全区变量适配屏幕边缘。 -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- PWA 清单描述应用名称、启动地址和图标；JSON 格式不支持注释，请不要向清单里添加 //。 -->
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,15 +16,18 @@
   <title>灵元造境 AI · 图像与视频创作平台</title>
   <link rel="icon" href="/favicon.svg?v=lingyuan1" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css?v=accountfallback3">
+  <!-- defer 等 HTML 解析完再执行脚本，确保 getElementById 能找到页面控件；脚本保持文档顺序。 -->
   <script src="/app.js?v=accountmenu4" defer></script>
   <script src="/pwa.js?v=1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到创作区</a>
   <div class="app-shell">
+    <!-- 侧栏导航；aria-label 为辅助技术提供区域名称。 -->
     <aside class="sidebar" aria-label="主导航">
       <a class="brand" href="#create" aria-label="灵元造境 AI首页"><img class="brand-mark" src="/logo.svg?v=lingyuan1" alt="" width="42" height="42"><span class="brand-copy"><span>灵元造境 <b class="brand-ai">AI</b></span><small>AI 图像与视频创作平台</small></span></a>
       <div class="sidebar-section">工作空间</div>
+      <!-- 哈希链接只切换当前页面视图，对应 app.js 的 route 函数。 -->
       <nav>
         <a href="#create" class="nav-item active" id="nav-create"><span class="nav-symbol" aria-hidden="true">✳</span>创作工作台<span class="nav-key">01</span></a>
         <a href="#history" class="nav-item" id="nav-history"><span class="nav-symbol" aria-hidden="true">▦</span>我的作品<span class="nav-key">02</span></a>
@@ -30,6 +37,7 @@
         <div class="model-card"><span class="eyebrow">当前模型</span><strong>Z-Image Turbo</strong><span>文生图 · 轻量快速生成</span></div>
         <div class="account-area">
           <div class="account-row"><button class="user-button" id="account-button"><span class="avatar" id="avatar">访</span><span><strong id="user-name">访客</strong><small id="user-subtitle">登录后保存你的创作</small></span></button><button type="button" id="account-more" class="account-more" aria-label="账户选项" aria-expanded="false" aria-controls="account-menu">⋯</button></div>
+          <!-- 账户三点菜单：隐藏只控制显示，真实登录与数据权限仍由后端验证。 -->
           <div id="account-menu" class="account-menu" hidden>
             <button type="button" id="account-profile">个人主页</button>
             <button type="button" id="install-app-button">安装应用</button>
@@ -42,13 +50,16 @@
     </aside>
     <div class="main-shell">
       <header class="topbar"><div class="breadcrumb">个人工作空间<span>/</span><strong id="breadcrumb-current">创作工作台</strong></div><div class="connection" id="connection"><span class="status-dot" aria-hidden="true"></span><span id="connection-text">正在检查服务</span><button class="text-button" id="recheck">重新检查</button></div></header>
+      <!-- 主要内容区：创作、历史和个人资料由脚本切换 hidden 状态。 -->
       <main id="main">
         <div id="pwa-offline-notice" class="notice" role="status" hidden>当前设备已离线。生成和查看历史需要联网；已提交的任务可能仍在服务器继续。</div>
         <div id="pwa-update-notice" class="notice" role="status" hidden>应用更新已准备好。请先保存未提交的描述和图片，再刷新页面。<button id="pwa-update-now" class="secondary-button" type="button">刷新应用</button></div>
         <div id="setup-notice" class="notice" hidden role="status"></div>
+        <!-- 创作视图：中文输入和生成参数通过 generate-form 提交。 -->
         <section id="create-view" aria-labelledby="create-title">
           <div class="page-heading"><div><p class="eyebrow">CREATE / 01</p><h1 id="create-title">让灵感，有迹可循<span class="accent">。</span></h1><p class="muted">写下你的想象，剩下的交给图像。</p></div><span class="version-tag">IMAGE STUDIO</span></div>
           <div class="workspace">
+            <!-- 原生表单提供必填与数值校验；脚本阻止默认刷新，改为 JSON 请求。 -->
             <form class="composer panel" id="generate-form">
               <div class="panel-header"><h2>创作设置</h2><span class="small muted">01 — 描述画面</span></div>
               <label for="mode">创作模式</label><select id="mode" name="mode"><option value="text_to_image">文生图</option><option value="image_to_video">图生视频 · Wan</option></select>
@@ -84,6 +95,7 @@
           </div>
           <footer class="workspace-footer"><span>灵感由你定义。</span><span>灵元造境 AI / 创造所想</span></footer>
         </section>
+        <!-- 个人资料及签到展示区；等级和经验使用后端计算结果。 -->
         <section id="profile-view" hidden aria-labelledby="profile-title">
           <div class="page-heading"><div><p class="eyebrow">MY SPACE / 04</p><h1 id="profile-title">你的每一天，都在成长。</h1><p class="muted">管理个人资料，记录创作旅程。</p></div></div>
           <div id="profile-guest" class="panel history-empty"><h2>开启你的个人空间</h2><p>登录后设置头像，签到获得成长经验。</p><button id="profile-login" class="primary-button">登录 / 注册</button></div>
@@ -111,6 +123,7 @@
             <div class="profile-security"><button id="profile-logins" class="secondary-button">查看登录记录</button><button id="profile-password" class="secondary-button">修改密码</button></div>
           </div>
         </section>
+        <!-- 历史和回收站共用此容器；卡片由 app.js 根据当前路由动态创建。 -->
         <section id="history-view" aria-labelledby="history-title" hidden>
           <div class="page-heading"><div><p class="eyebrow">COLLECTION / 02</p><h1 id="history-title">我的作品<span class="accent">。</span></h1><p class="muted" id="history-summary">每一次想象，都值得留存。</p></div><button class="secondary-button" id="refresh-history">刷新作品</button></div>
           <div id="history-empty" class="history-empty panel"><span class="empty-icon" aria-hidden="true">▦</span><h2>你的创作收藏夹</h2><p class="muted" id="history-empty-text">登录后查看属于你的生成记录。</p><button class="primary-button" id="history-start">开始创作</button></div>
@@ -120,12 +133,14 @@
       </main>
     </div>
   </div>
+  <!-- 原生模态弹窗：showModal 打开，close 关闭；关闭和提交是两个不同操作。 -->
   <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
     <h2 id="delete-title">永久删除这条记录？</h2>
     <p id="delete-description" class="muted">将删除网站中的历史记录和保存的图片、视频，无法恢复。ComfyUI 中的原始文件不受影响。</p>
     <p id="delete-error" class="error-text" role="alert"></p>
     <div class="delete-actions"><button id="cancel-delete" class="secondary-button" autofocus>取消</button><button id="confirm-delete" class="secondary-button danger-button">永久删除</button></div>
   </dialog>
+  <!-- 原生模态弹窗：showModal 打开，close 关闭；关闭和提交是两个不同操作。 -->
   <dialog id="auth-dialog" aria-labelledby="auth-title">
     <button class="dialog-close" id="close-auth" aria-label="关闭登录窗口">×</button>
     <div class="auth-brand"><img class="brand-mark" src="/logo.svg?v=lingyuan1" alt="" width="42" height="42"><span class="eyebrow">灵元造境 AI</span></div>
@@ -133,8 +148,11 @@
     <div class="auth-tabs"><button id="login-tab" class="active" type="button" aria-pressed="true">登录</button><button id="register-tab" type="button" aria-pressed="false">注册账号</button></div>
     <form id="auth-form"><label for="username">用户名</label><input id="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]+" placeholder="3–32 位字母、数字或下划线"><label for="password">密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="至少 8 位字符"><button type="button" id="toggle-password" class="text-button" aria-label="显示密码">显示</button></div><label class="remember-option"><input type="checkbox" id="remember-me">保持登录 7 天</label><p class="small muted">仅在自己的设备上勾选；未勾选时本次会话最长 12 小时。</p><p id="auth-error" class="error-text" role="alert"></p><button id="auth-submit" class="primary-button" type="submit">登录</button></form><p class="auth-note small muted">你的提示词、图片、视频和创作记录，仅自己可见。</p>
   </dialog>
+  <!-- 原生模态弹窗：showModal 打开，close 关闭；关闭和提交是两个不同操作。 -->
   <dialog id="remember-dialog" aria-labelledby="remember-title"><h2 id="remember-title">已开启保持登录</h2><p id="remember-details" class="muted"></p><p class="small muted">有效期为 7 天。主动退出或修改密码后，登录状态将失效。</p><div class="delete-actions"><button id="remember-ok" class="primary-button">我知道了</button></div></dialog>
+  <!-- 原生模态弹窗：showModal 打开，close 关闭；关闭和提交是两个不同操作。 -->
   <dialog id="password-dialog" aria-labelledby="password-title"><button class="dialog-close" id="close-password" aria-label="关闭修改密码">×</button><h2 id="password-title">修改密码</h2><p class="muted">修改成功后，所有设备都需要重新登录。</p><form id="password-form"><label for="current-password">原密码</label><input id="current-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required><label for="new-password">新密码</label><input id="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required placeholder="至少 8 位字符"><label for="confirm-password">确认新密码</label><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><p id="password-error" class="error-text" role="alert"></p><button id="password-submit" class="primary-button">确认修改</button></form></dialog>
+  <!-- 原生模态弹窗：showModal 打开，close 关闭；关闭和提交是两个不同操作。 -->
   <dialog id="login-history-dialog" aria-labelledby="login-history-title">
     <button class="dialog-close" id="close-login-history" aria-label="关闭登录记录">×</button>
     <p class="eyebrow">ACCOUNT / SECURITY</p><h2 id="login-history-title">登录记录</h2>
@@ -144,6 +162,7 @@
     <div id="login-records" aria-live="polite"></div>
     <div class="pagination"><button id="login-records-prev" class="secondary-button">上一页</button><span id="login-records-page"></span><button id="login-records-next" class="secondary-button">下一页</button></div>
   </dialog>
+  <!-- 原生模态弹窗：showModal 打开，close 关闭；关闭和提交是两个不同操作。 -->
   <dialog id="install-app-dialog" aria-labelledby="install-app-title">
     <button id="close-install-app" class="dialog-close" aria-label="关闭安装说明">×</button>
     <div class="auth-brand"><img src="/logo.svg" width="48" height="48" alt=""><span class="eyebrow">灵元造境 AI</span></div>

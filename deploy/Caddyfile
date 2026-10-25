@@ -1,3 +1,4 @@
+# HTTPS 反向代理配置：环境变量提供域名和证书邮箱，reverse_proxy 转发 HTTP 与 WebSocket 到 web。
 {
     email {$ACME_EMAIL}
 }

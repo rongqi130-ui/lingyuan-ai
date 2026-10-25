@@ -1,16 +1,24 @@
+# 系统集成测试：TestClient 驱动真实接口，数据写入独立 test_prompt_studio 测试库。
+# 测试中的模拟 ComfyUI 只验证程序流程，不证明真实 GPU、模型和节点已经可用。
 """MySQL integration tests. All records go to the separate test_prompt_studio database."""
+# 异步任务与等待工具：网络等待时可以让其他任务继续执行，不代表 CPU 代码自动并行。
 import asyncio
 import base64
 import json
+# 读取环境变量及系统信息；环境配置属于后端，不写进网页。
 import os
 import time
 import uuid
+# Path 用对象拼接和解析路径，避免手写不同系统的路径分隔符。
 from pathlib import Path
+# 测试框架：fixture 准备公共环境，assert 检查实际结果是否符合预期。
 import pytest
+# HTTP 客户端，用来请求 Groq、ComfyUI 或状态接口；异步路由里优先使用 AsyncClient。
 import httpx
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+# 必须在导入 backend.db 之前设置测试库，因为数据库引擎在模块导入时就读取配置。
 os.environ['DB_NAME'] = 'test_prompt_studio'
 from backend import main, generator
 from backend.db import DB, Job, User, serialize
@@ -19,6 +27,7 @@ ORIGIN = {'origin': 'http://127.0.0.1:8008'}
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aEn8AAAAASUVORK5CYII=')
 RealClient = httpx.AsyncClient
 
+# 模块级测试客户端；启动应用生命周期并确认连接的是测试库，不能把 DB_NAME 改为正式库。
 @pytest.fixture(scope='module')
 def client():
     assert main.engine.url.database == 'test_prompt_studio'
@@ -72,11 +81,15 @@ def comfy(monkeypatch, tmp_path):
         if request.url.path == '/view':
             return httpx.Response(200, content=PNG, headers={'content-type': 'image/png'})
         return httpx.Response(404)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator.httpx, 'AsyncClient', lambda **kwargs: RealClient(transport=httpx.MockTransport(handler)))
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'connect', connect)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'STORAGE', tmp_path)
     return submitted
 
+# 验证：注册登录、跨站来源拦截、退出会话与密码哈希。使用 assert 检查实际结果是否符合这个目标。
 def test_auth_csrf_logout_and_hash(client):
     creds = register(client)
     cookie = client.cookies.get(main.COOKIE)
@@ -84,6 +97,7 @@ def test_auth_csrf_logout_and_hash(client):
     assert client.post('/api/auth/register', json=creds).status_code == 409
     assert client.post('/api/auth/logout', json={}, headers={'origin': 'https://untrusted.example'}).status_code == 403
     assert client.post('/api/auth/logout', content='{}', headers={'content-type': 'text/plain'}).status_code == 415
+    # 为这段操作创建数据库会话，离开 with 时关闭；成功写入仍需显式 commit。
     with DB() as db:
         user = db.query(User).filter_by(username=creds['username']).one()
         assert user.password_hash != creds['password']
@@ -95,6 +109,7 @@ def test_auth_csrf_logout_and_hash(client):
     assert client.post('/api/auth/login', json={**creds, 'password': 'incorrect-password'}).status_code == 401
     assert client.post('/api/auth/login', json=creds).status_code == 200
 
+# 验证：生成下载与不同用户之间的作品隔离。使用 assert 检查实际结果是否符合这个目标。
 def test_generation_download_and_owner_isolation(client, comfy):
     register(client)
     request = body(seed=12345, width=768, height=1152)
@@ -133,8 +148,10 @@ def test_generation_download_and_owner_isolation(client, comfy):
     client.cookies.set(main.COOKIE, original_cookie)
     assert client.get('/api/jobs/' + job_id).status_code == 200
 
+# 验证：输入校验和同一账号的活跃任务上限。使用 assert 检查实际结果是否符合这个目标。
 def test_validation_and_pending_limit(client, monkeypatch):
     register(client)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'start_job', lambda job_id: None)
     for invalid in [body(prompt='   '), body(width=1000), body(seed=-1), body(steps=31)]:
         assert client.post('/api/jobs', json=invalid).status_code == 422
@@ -147,19 +164,23 @@ def test_validation_and_pending_limit(client, monkeypatch):
     for job_id in ids:
         generator.update(job_id, status='failed', message='Test completed')
 
+# 验证：WebSocket 不可用时仍能通过历史接口完成任务。使用 assert 检查实际结果是否符合这个目标。
 def test_websocket_unavailable_falls_back_to_history(client, comfy, monkeypatch):
     register(client)
     async def unavailable(*args, **kwargs):
         raise OSError('test disconnect')
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'connect', unavailable)
     response = client.post('/api/jobs', json=body())
     result = wait_terminal(client, response.json()['id'])
     assert result['status'] == 'completed'
 
+# 验证：ComfyUI 拒绝工作流后正确保存失败状态。使用 assert 检查实际结果是否符合这个目标。
 def test_comfy_rejection_is_saved_as_failed(client, comfy, monkeypatch):
     register(client)
     def reject(request):
         return httpx.Response(400, json={'error': 'missing model'})
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator.httpx, 'AsyncClient', lambda **kwargs: RealClient(transport=httpx.MockTransport(reject)))
     response = client.post('/api/jobs', json=body())
     result = wait_terminal(client, response.json()['id'])
@@ -167,6 +188,7 @@ def test_comfy_rejection_is_saved_as_failed(client, comfy, monkeypatch):
     assert '工作流' in result['message']
     assert result['images'] == []
 
+# 验证：未登录请求和 WebSocket 来源校验。使用 assert 检查实际结果是否符合这个目标。
 def test_unauthenticated_and_websocket_origin(client):
     client.cookies.clear()
     assert client.get('/api/jobs').status_code == 401
@@ -176,6 +198,7 @@ def test_unauthenticated_and_websocket_origin(client):
             pass
 
 
+# 验证：回收站恢复、永久删除和用户归属。使用 assert 检查实际结果是否符合这个目标。
 def test_recycle_restore_permanent_delete_and_ownership(client, comfy):
     register(client)
     owner_cookie = client.cookies.get(main.COOKIE)
@@ -214,8 +237,10 @@ def test_recycle_restore_permanent_delete_and_ownership(client, comfy):
     assert client.get('/api/jobs?trash=true&page=5').json() == {'items': [], 'total': 0, 'page': 1}
 
 
+# 验证：禁止删除进行中任务以及删除接口要求登录。使用 assert 检查实际结果是否符合这个目标。
 def test_recycle_rejects_running_and_requires_auth(client, monkeypatch):
     register(client)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'start_job', lambda job_id: None)
     job_id = client.post('/api/jobs', json=body()).json()['id']
     url = '/api/jobs/' + job_id
@@ -229,10 +254,12 @@ def test_recycle_rejects_running_and_requires_auth(client, monkeypatch):
     assert client.post(url + '/restore', json={}).status_code == 401
 
 
+# 验证：临时分享来源识别和 HTTPS Cookie。使用 assert 检查实际结果是否符合这个目标。
 def test_temporary_public_origin_and_secure_cookie(client, monkeypatch, tmp_path):
     credentials = register(client)
     origin = 'https://studio-test-link.trycloudflare.com'
     origin_file = tmp_path / 'share-origin.txt'
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(main, 'PUBLIC_ORIGIN_FILE', origin_file)
     assert client.post('/api/auth/login', json=credentials, headers={'origin': origin}).status_code == 403
     origin_file.write_text(origin, encoding='utf-8')
@@ -244,11 +271,13 @@ def test_temporary_public_origin_and_secure_cookie(client, monkeypatch, tmp_path
     response = client.post('/api/auth/login', json=credentials)
     assert response.status_code == 200
     assert 'Secure' not in response.headers['set-cookie']
+    # 为这段操作创建数据库会话，离开 with 时关闭；成功写入仍需显式 commit。
     with DB() as db:
         user = db.query(User).filter_by(username=credentials['username']).one()
         job = Job(id=str(uuid.uuid4()), user_id=user.id, prompt='WebSocket origin test', width=1024,
                   height=1024, seed='1', steps=8, status='failed', message='test', client_id=str(uuid.uuid4()))
         db.add(job)
+        # 提交当前事务，改动才真正持久保存；后续抛异常不会自动撤销这次已提交的数据。
         db.commit()
         job_id = job.id
     with client.websocket_connect('/api/jobs/' + job_id + '/ws',
@@ -269,6 +298,7 @@ def video_body(**values):
                    'input_image': base64.b64encode(buffer.getvalue()).decode()} | values))
 
 
+# 验证：首帧上传、视频工作流提交、结果持久化。使用 assert 检查实际结果是否符合这个目标。
 def test_video_pipeline(client, comfy, monkeypatch):
     register(client)
     owner_cookie = client.cookies.get(main.COOKIE)
@@ -287,6 +317,7 @@ def test_video_pipeline(client, comfy, monkeypatch):
         if request.url.path == '/view':
             return httpx.Response(200, content=mp4)
         return httpx.Response(404)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator.httpx, 'AsyncClient', lambda **kwargs: RealClient(transport=httpx.MockTransport(handle)))
     request = video_body(quality='standard', duration_seconds=5)
     response = client.post('/api/jobs', json=request)
@@ -322,8 +353,10 @@ def test_video_pipeline(client, comfy, monkeypatch):
     assert not (generator.STORAGE / result['id']).exists()
 
 
+# 验证：视频参数约束和友好选项到后端参数的映射。使用 assert 检查实际结果是否符合这个目标。
 def test_video_validation_and_friendly_presets(client, monkeypatch):
     register(client)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'start_job', lambda job_id: None)
     for invalid in [video_body(input_image=None), video_body(input_image='notbase64'), video_body(duration_seconds=4),
                     video_body(input_image=base64.b64encode(b'<svg></svg>').decode())]:
@@ -336,6 +369,7 @@ def test_video_validation_and_friendly_presets(client, monkeypatch):
         generator.update(response.json()['id'], status='failed', message='Test complete')
 
 
+# 验证：普通登录与七天保持登录的过期规则。使用 assert 检查实际结果是否符合这个目标。
 def test_remember_login_expiry(client):
     from datetime import timedelta
     from backend.db import Session, now
@@ -343,20 +377,24 @@ def test_remember_login_expiry(client):
     response = client.post('/api/auth/login', json=creds)
     assert 'Max-Age' not in response.headers['set-cookie']
     assert response.json()['remember_me'] is False
+    # 为这段操作创建数据库会话，离开 with 时关闭；成功写入仍需显式 commit。
     with DB() as db:
         session = db.get(Session, main.token_hash(client.cookies.get(main.COOKIE)))
         assert 43190 < (session.expires_at - now()).total_seconds() <= 43201
     response = client.post('/api/auth/login', json={**creds, 'remember_me': True})
     assert 'Max-Age=604800' in response.headers['set-cookie']
     assert response.json()['remember_me'] is True
+    # 为这段操作创建数据库会话，离开 with 时关闭；成功写入仍需显式 commit。
     with DB() as db:
         session = db.get(Session, main.token_hash(client.cookies.get(main.COOKIE)))
         assert 604790 < (session.expires_at - now()).total_seconds() <= 604801
         session.expires_at = now() - timedelta(seconds=1)
+        # 提交当前事务，改动才真正持久保存；后续抛异常不会自动撤销这次已提交的数据。
         db.commit()
     assert client.get('/api/auth/me').status_code == 401
 
 
+# 验证：修改密码会撤销所有设备会话。使用 assert 检查实际结果是否符合这个目标。
 def test_password_change_revokes_all_sessions(client):
     creds = register(client)
     first_cookie = client.cookies.get(main.COOKIE)
@@ -378,9 +416,11 @@ def test_password_change_revokes_all_sessions(client):
     assert client.post('/api/auth/login', json={**creds, 'password': change['new_password']}).status_code == 200
 
 
+# 验证：尚未提交的任务取消及操作权限。使用 assert 检查实际结果是否符合这个目标。
 def test_cancel_unsubmitted_and_ownership(client, monkeypatch):
     register(client)
     owner = client.cookies.get(main.COOKIE)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'start_job', lambda job_id: None)
     job_id = client.post('/api/jobs', json=body()).json()['id']
     url = '/api/jobs/' + job_id
@@ -395,9 +435,11 @@ def test_cancel_unsubmitted_and_ownership(client, monkeypatch):
     assert client.request('DELETE', url, json={}).status_code == 200
 
 
+# 验证：定向取消后等待队列确认，不能误用全局中断。使用 assert 检查实际结果是否符合这个目标。
 @pytest.mark.parametrize('queue_kind', ['queue_running', 'queue_pending'])
 def test_cancel_targeted_waits_for_confirmation(client, monkeypatch, queue_kind):
     register(client)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'start_job', lambda job_id: None)
     job_id = client.post('/api/jobs', json=body()).json()['id']
     generator.update(job_id, prompt_id='target-prompt', status='running')
@@ -427,8 +469,10 @@ def test_cancel_targeted_waits_for_confirmation(client, monkeypatch, queue_kind)
     assert '/interrupt' not in calls
 
 
+# 验证：取消服务失败时不能谎报取消成功。使用 assert 检查实际结果是否符合这个目标。
 def test_cancel_service_failure_is_not_success(client, monkeypatch):
     register(client)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(generator, 'start_job', lambda job_id: None)
     job_id = client.post('/api/jobs', json=body()).json()['id']
     generator.update(job_id, prompt_id='target', status='running')
@@ -441,6 +485,7 @@ def test_cancel_service_failure_is_not_success(client, monkeypatch):
     generator.update(job_id, status='failed', message='Test cleanup')
 
 
+# 验证：登录流水的用户隔离、分页和当前会话标识。使用 assert 检查实际结果是否符合这个目标。
 def test_login_history_isolation_and_pagination(client):
     credentials = register(client)
     initial = client.get('/api/auth/login-history').json()
@@ -478,6 +523,7 @@ def test_login_history_isolation_and_pagination(client):
     assert client.get('/api/auth/login-history').status_code == 401
 
 
+# 验证：本机/私网/公网判断和设备字符串解析。使用 assert 检查实际结果是否符合这个目标。
 def test_login_location_and_devices(monkeypatch):
     from backend import login_history as history
     from starlette.requests import Request
@@ -486,6 +532,7 @@ def test_login_location_and_devices(monkeypatch):
     def handler(request):
         calls.append(request)
         return httpx.Response(200, json={'success': True, 'country': 'Country', 'region': 'Region', 'city': 'City'})
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(history.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(handler)))
     monkeypatch.setenv('LOGIN_GEO_LOOKUP', '1')
     history.public_location.cache_clear()
@@ -498,6 +545,7 @@ def test_login_location_and_devices(monkeypatch):
     assert len(calls) == 1 and calls[0].url.scheme == 'https'
     assert history.client_ip(Request({'type': 'http', 'client': ('192.168.1.2', 1), 'headers': []})) == '192.168.1.2'
     history.public_location.cache_clear()
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(history.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(lambda request: httpx.Response(503))))
     assert history.location_for('8.8.8.8') != 'Country · Region · City'
     assert history.device_for('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1') == ('iPhone / iOS', 'Safari 17.0')
@@ -505,6 +553,7 @@ def test_login_location_and_devices(monkeypatch):
     history.public_location.cache_clear()
 
 
+# 验证：资料字段、头像处理和权限。使用 assert 检查实际结果是否符合这个目标。
 def test_profile_avatar_gender_security(client):
     import io
     from PIL import Image
@@ -541,11 +590,13 @@ def test_profile_avatar_gender_security(client):
     assert client.post('/api/profile', json={'gender': 'private'}).status_code == 401
 
 
+# 验证：签到倍数边界、漏签重置和每日幂等。使用 assert 检查实际结果是否符合这个目标。
 def test_daily_experience_boundaries_gap_and_idempotency(client, monkeypatch):
     from datetime import date, timedelta
     from backend import profiles
     start = date(2030, 1, 1)
     day = start
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(profiles, 'today', lambda: day)
     register(client)
     total = 10
@@ -572,11 +623,13 @@ def test_daily_experience_boundaries_gap_and_idempotency(client, monkeypatch):
     assert result['streak'] == 1 and result['gained'] == 10 and result['experience'] == 442
 
 
+# 验证：并发签到以及北京时间午夜日期变化。使用 assert 检查实际结果是否符合这个目标。
 def test_checkin_concurrency_and_beijing_midnight(client, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from datetime import datetime, timedelta
     from backend import profiles
     clock = datetime(2031, 1, 1, 15, 59, 59)
+    # 测试替换依赖的函数或对象，测试结束由 pytest 还原；用来模拟外部服务而不消耗真实 GPU/API。
     monkeypatch.setattr(profiles, 'now', lambda: clock)
     register(client)
     assert client.get('/api/profile').json()['today'] == '2031-01-01'

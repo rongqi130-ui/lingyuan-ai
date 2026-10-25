@@ -1,14 +1,19 @@
+# 浏览器回归脚本：实际操作本地网页并检查页面状态；阅读时把每个 await 看作等待一次界面操作完成。
 """Exercise the actual local UI with a fresh account, and save screenshots."""
 import json
+# Path 用对象拼接和解析路径，避免手写不同系统的路径分隔符。
 from pathlib import Path
+# 安全随机数，适合密码盐和会话 token；不要用普通 random 生成登录凭证。
 import secrets
 import uuid
 from playwright.sync_api import sync_playwright, expect
 
+# 从当前源码文件定位项目根目录，不依赖用户在哪个目录执行命令。
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'test-results'
 OUTPUT.mkdir(exist_ok=True)
 
+# 执行本文件描述的浏览器检查；检查失败会抛出断言或操作异常，不能当作成功。
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True)
@@ -69,5 +74,6 @@ def main():
                           'screenshots': ['studio-desktop.png', 'studio-login.png', 'studio-mobile.png']}, ensure_ascii=False))
         browser.close()
 
+# 仅直接运行脚本时启动；被其他模块 import 时不会自动执行入口。
 if __name__ == '__main__':
     main()

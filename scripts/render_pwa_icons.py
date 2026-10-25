@@ -1,12 +1,15 @@
+# 开发工具：使用浏览器把项目 SVG 标志绘制为 PWA 所需 PNG 图标；生产服务器不需要执行此脚本。
 """Rasterize the repository's SVG logo for PWA icons (developer tool only).
 
 Run with the existing local development Python + Playwright/Chrome.
 No model credentials or external network are used.
 """
 import base64
+# Path 用对象拼接和解析路径，避免手写不同系统的路径分隔符。
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+# 从当前源码文件定位项目根目录，不依赖用户在哪个目录执行命令。
 ROOT = Path(__file__).resolve().parents[1]
 source = 'data:image/svg+xml;base64,' + base64.b64encode((ROOT / 'frontend/logo.svg').read_bytes()).decode()
 output = ROOT / 'frontend/icons'

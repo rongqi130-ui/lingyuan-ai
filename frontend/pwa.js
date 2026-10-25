@@ -1,8 +1,10 @@
+// PWA 安装与更新：安装入口、网络提示、Service Worker 注册。外层立即执行函数隔离变量。
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
   const standalone = window.matchMedia('(display-mode: standalone)');
   let installPrompt = null, registration = null, requestedUpdate = false;
+  // 判断是否已在独立窗口、是否安全上下文，以及浏览器是否提供安装事件，显示对应说明。
   function updateInstallState() {
     const installed = standalone.matches || navigator.standalone === true;
     byId('pwa-install-action').hidden = installed || !installPrompt;
@@ -18,6 +20,7 @@
     updateInstallState(); byId('install-app-dialog').showModal();
   };
   byId('close-install-app').onclick = () => byId('install-app-dialog').close();
+  // 保存浏览器发出的安装事件，延迟到用户点击安装时再调用 prompt；不能自行伪造正式安装权限。
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault(); installPrompt = event; updateInstallState();
   });
@@ -32,6 +35,7 @@
       byId('pwa-install-message').textContent = '安装没有完成，可使用浏览器菜单重试。';
     }
   };
+  // navigator.onLine 只代表浏览器认为网络可用，不保证网站服务器或 ComfyUI 可连接。
   function onlineState() { byId('pwa-offline-notice').hidden = navigator.onLine; }
   window.addEventListener('online', onlineState); window.addEventListener('offline', onlineState); onlineState();
   byId('pwa-update-now').onclick = () => {
@@ -42,8 +46,10 @@
   if ('serviceWorker' in navigator && window.isSecureContext) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       // Never reload a user's prompt or selected image without their update click.
+      // 仅用户点击刷新后重载页面；自动强制刷新可能丢失描述和已选图片。
       if (requestedUpdate) location.reload();
     });
+    // 注册根路径 worker；updateViaCache=none 让更新检查不依赖旧 HTTP 缓存。
     navigator.serviceWorker.register('/sw.js', {scope: '/', updateViaCache: 'none'}).then(reg => {
       registration = reg;
       if (reg.waiting) byId('pwa-update-notice').hidden = false;

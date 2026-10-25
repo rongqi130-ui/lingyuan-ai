@@ -1,3 +1,4 @@
+# 正式部署编排：Caddy 提供 HTTPS，web 只在内部网络监听，MySQL 使用持久卷且不发布公网端口。
 # Run from the project root with --env-file deploy/.env.production.
 name: lingyuan-production
 services:
