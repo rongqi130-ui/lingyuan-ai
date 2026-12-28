@@ -24,7 +24,7 @@ def main():
         page.goto('http://127.0.0.1:8008/', wait_until='networkidle')
         health = context.request.get('http://127.0.0.1:8008/api/health').json()
         assert health['database'] is True
-        assert page.title() == '创作工作台 · 映造'
+        assert page.title() == '创作工作台 · 灵元造境 AI'
         assert page.locator('#prompt').is_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=OUTPUT / 'studio-desktop.png', full_page=True)
@@ -54,6 +54,7 @@ def main():
             page.locator('.history-card').first.wait_for()
             page.get_by_role('button', name='复用参数', exact=True).first.click()
             assert page.locator('#prompt').input_value().startswith('一座被云海')
+        page.locator('#account-more').click()
         page.locator('#logout-button').click()
         expect(page.locator('#user-name')).to_have_text('访客')
         page.locator('#nav-history').click()
