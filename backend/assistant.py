@@ -208,10 +208,11 @@ def _collect_refs(tool_name: str, tool_result: dict[str, Any], refs: dict[str, d
         jid = str(item.get('job_id', ''))
         if jid and jid not in refs and len(refs) < 6:
             refs[jid] = {
-                'job_id': jid, 'prompt': str(item.get('prompt', ''))[:200],
+                'job_id': jid, 'prompt': str(item.get('prompt', ''))[:3000],
                 'width': item.get('width'), 'height': item.get('height'),
                 'steps': item.get('steps'), 'seed': item.get('seed'), 'mode': item.get('mode'),
                 'thumbnail_url': item.get('thumbnail_url'),
+                'frames': item.get('frames'), 'input_url': item.get('input_url'),
             }
 
 
@@ -276,6 +277,14 @@ async def chat(user_id: int, message: str, history: list[dict[str, Any]] | None 
                         result = await _run_readonly(name, raw_args, user_id)
                         if isinstance(result, dict):
                             _collect_refs(name, result, refs)
+                            if name == 'search_prompt_library' and 'items' in result:
+                                # Keep the original in local UI references; preserve the existing
+                                # concise prompt and omit first-frame URLs in model tool messages.
+                                result = {**result, 'items': [
+                                    {**{k: v for k, v in item.items() if k != 'input_url'},
+                                     'prompt': str(item.get('prompt', ''))[:600]}
+                                    for item in result['items']
+                                ]}
                     else:
                         result = {'error': '工具类型不允许'}
 

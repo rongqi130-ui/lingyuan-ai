@@ -37,21 +37,26 @@
   }
 
   function renderRefs(refs) {
+    const version = conversationVersion;
     for (const ref of refs.slice(0, 4)) {
       const card = el('div', 'assistant-card');
       if (ref.thumbnail_url) {
-        const img = el('img', 'assistant-ref-thumb');
-        img.src = ref.thumbnail_url; img.alt = '历史参考作品缩略图'; img.loading = 'lazy';
-        card.append(img);
+        const video = ref.mode === 'image_to_video';
+        const media = el(video ? 'video' : 'img', 'assistant-ref-thumb');
+        media.src = ref.thumbnail_url;
+        if (video) { media.controls = true; media.preload = 'metadata'; media.playsInline = true; }
+        else { media.alt = '历史参考作品缩略图'; media.loading = 'lazy'; }
+        card.append(media);
       }
       card.append(el('div', 'assistant-card-meta', '参考作品 · ' + ref.width + ' × ' + ref.height + ' · 步数 ' + ref.steps));
-      card.append(el('div', 'assistant-card-text', ref.prompt));
+      card.append(el('div', 'assistant-card-text', ref.prompt.length > 200 ? ref.prompt.slice(0, 200) + '…' : ref.prompt));
       const actions = el('div', 'assistant-card-actions');
       const reuseBtn = el('button', 'secondary-button', '复用到创作台');
       reuseBtn.type = 'button';
       reuseBtn.onclick = () => {
+        if (!isCurrent(version)) return;
         app.reuse({ mode: ref.mode || 'text_to_image', prompt: ref.prompt, width: ref.width,
-                    height: ref.height, steps: ref.steps, seed: ref.seed, frames: 49 });
+                    height: ref.height, steps: ref.steps, seed: ref.seed, frames: ref.frames || 49, input_url: ref.input_url });
       };
       actions.append(reuseBtn);
       card.append(actions);

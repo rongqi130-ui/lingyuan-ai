@@ -386,3 +386,35 @@ def test_real_chroma_index_search_and_cleanup(env, monkeypatch, tmp_path):
     vector_store.safe_remove('a-done-2')
     col = vector_store._get_collection()
     assert col.get(ids=['a-done-2'], include=[])['ids'] == []
+
+
+def test_reference_reuse_preserves_full_prompt_video_frames_and_first_image(env, monkeypatch):
+    prompt = '视频原始提示词' * 110
+    with env['session_factory']() as db:
+        db.add(Job(id='video-reference', user_id=1, mode='image_to_video',
+                   prompt=prompt, model_prompt='INTERNAL_SECRET_VIDEO',
+                   width=832, height=480, steps=35, seed='12', status='completed',
+                   progress=100, client_id='c-video', frames=81,
+                   input_image='input.png', images=[{'url': '/api/jobs/video-reference/images/0'}]))
+        db.commit()
+
+    calls = []
+    async def fake_groq(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            return groq_tool_reply([tool_call('video-search', 'search_prompt_library',
+                                             {'query': '视频原始提示词', 'mode': 'image_to_video'})])
+        tool_message = [m for m in payload['messages'] if m['role'] == 'tool'][-1]
+        item = json.loads(tool_message['content'])['items'][0]
+        assert item['prompt'] == prompt[:600]
+        assert 'input_url' not in item
+        return groq_text_reply('找到参考视频。')
+    monkeypatch.setattr(assistant, '_call_groq', fake_groq)
+    response = post(env['client'], '/api/assistant/chat', {'message': '复用原视频'})
+    assert response.status_code == 200
+    ref = response.json()['refs'][0]
+    assert ref['prompt'] == prompt
+    assert ref['frames'] == 81
+    assert ref['input_url'] == '/api/jobs/video-reference/input'
+    assert ref['mode'] == 'image_to_video'
+    assert 'INTERNAL_SECRET_VIDEO' not in response.text

@@ -5,7 +5,7 @@
 // 用一个短函数按 id 获取 DOM 元素；这里只是项目自定义助手，不是 jQuery。
 const $ = (id) => document.getElementById(id);
 // 集中保存页面状态；watchId/historyVersion/profileVersion 用来识别并忽略过期异步响应。
-const state = { authVersion: 0, profile: null, profileVersion: 0, user: null, job: null, page: 1, authMode: 'login', pendingGenerate: false, busy: false, socket: null, watchTimer: null, watchId: 0, toastTimer: null, historyVersion: 0 };
+const state = { authVersion: 0, inputVersion: 0, profile: null, profileVersion: 0, user: null, job: null, page: 1, authMode: 'login', pendingGenerate: false, busy: false, socket: null, watchTimer: null, watchId: 0, toastTimer: null, historyVersion: 0 };
 // 把后端状态编码映射成中文；存储用稳定编码，显示用可替换文案。
 const labels = { optimizing: '正在优化描述', cancelling: '正在终止', cancelled: '已终止', queued: '队列中', submitting: '正在提交', running: '生成中', completed: '已完成', failed: '未完成' };
 // 终态包括成功、失败、取消；到达终态后停止监听，但仍保留历史记录。
@@ -54,6 +54,15 @@ function setUser(user) {
     profileAvatarData = null; profileRemoveAvatar = false; profileEditVersion++; profileDirty = false;
     $('profile-save-error').textContent = ''; $('profile-error').textContent = ''; $('profile-guest').hidden = Boolean(user);
     state.profile = null; state.profileVersion++; $('profile-content').hidden = true; $('profile-form').reset();
+    if (identityChanged) {
+      state.busy = false; state.pendingGenerate = false;
+      $('generate-button').disabled = false; $('generate-label').textContent = isVideo() ? '生成视频' : '生成图像';
+      $('prompt').value = ''; updatePromptCount();
+      $('profile-save').disabled = false;
+      for (const id of ['profile-avatar-file', 'profile-gender', 'profile-remove-avatar']) $(id).disabled = false;
+      state.deleteJob = null; $('delete-dialog').close();
+      $('confirm-delete').disabled = false; $('cancel-delete').disabled = false;
+    }
     clearInput(); stopWatching(); state.job = null; state.historyVersion++; $('history-grid').replaceChildren(); resetPreview();
   }
   if (identityChanged) window.dispatchEvent(new Event('lingyuan:userchange'));
@@ -177,7 +186,7 @@ document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.me
 function isVideo() { return $('mode').value === 'image_to_video'; }
 // 清空首帧数据和预览，防止切换账号后继续引用旧图片。
 function clearInput() {
-  state.inputData = null; $('input-image').value = '';
+  state.inputVersion++; state.inputData = null; $('input-image').value = '';
   $('input-preview').hidden = true; $('input-preview').removeAttribute('src');
 }
 // 用户看到质量档位，后端使用采样步数。新增档位时必须同步后端 Generate 的预设规则。
@@ -196,7 +205,7 @@ function setMode(defaults = true) {
   $('output-spec').textContent = video ? '832 × 480 · 约 ' + $('duration').value + ' 秒 / MP4' : document.querySelector('input[name="ratio"]:checked').value.replace(',', ' × ') + ' · 1 张';
 }
 // 绑定 mode 的 change 事件；注册回调后，用户操作时才执行处理逻辑。
-$('mode').addEventListener('change', () => setMode());
+$('mode').addEventListener('change', () => { clearInput(); setMode(); });
 // 绑定 quality 的 change 事件；注册回调后，用户操作时才执行处理逻辑。
 $('quality').addEventListener('change', () => setMode(false));
 // 绑定 duration 的 change 事件；注册回调后，用户操作时才执行处理逻辑。
@@ -215,12 +224,13 @@ function readFile(file) {
 }
 // 绑定 input-image 的 change 事件；注册回调后，用户操作时才执行处理逻辑。
 $('input-image').addEventListener('change', async () => {
+  const version = ++state.inputVersion;
   const file = $('input-image').files[0];
   state.inputData = null; $('input-preview').hidden = true;
   if (!file) return;
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { clearInput(); toast('请选择不超过 10 MB 的 PNG、JPEG 或 WebP 图片', true); return; }
-  try { const data = await readFile(file); if ($('input-image').files[0] !== file) return; state.inputData = data.split(',')[1]; $('input-preview').src = data; $('input-preview').hidden = false; }
-  catch (error) { toast(error.message, true); }
+  try { const data = await readFile(file); if (version !== state.inputVersion || $('input-image').files[0] !== file) return; state.inputData = data.split(',')[1]; $('input-preview').src = data; $('input-preview').hidden = false; }
+  catch (error) { if (version === state.inputVersion) toast(error.message, true); }
 });
 // 检查表单与登录，构造生成请求并开始监听；这里仅提交中文输入，英文优化完全由后端完成。
 async function generate() {
@@ -228,15 +238,20 @@ async function generate() {
   if (!$('prompt').value.trim()) { $('prompt').focus(); toast('先写下你想生成的画面', true); return; }
   if (!state.user) { state.pendingGenerate = true; openAuth(); return; }
   if (isVideo() && !state.inputData) { toast('请先上传首帧图片', true); return; }
+  const authVersion = state.authVersion;
   state.busy = true; $('generate-button').disabled = true; $('generate-label').textContent = '正在提交';
   try {
     const [width, height] = isVideo() ? [832, 480] : document.querySelector('input[name="ratio"]:checked').value.split(',').map(Number);
     // request_id 是本次提交标识，可用于后端幂等检查；当前每次调用都新建 UUID。
     // 若增加网络重试，同一次提交应复用 UUID；重新生成一幅新作品则应该生成新 UUID。
     const job = await post('/api/jobs', { request_id: crypto.randomUUID(), mode: $('mode').value, quality: $('quality').value === 'original' ? null : $('quality').value, duration_seconds: Number($('duration').value), input_image: isVideo() ? state.inputData : null, prompt: $('prompt').value.trim(), width, height, steps: Number($('steps').value), seed: $('variation').value === 'random' || $('seed').value === '' ? null : Number($('seed').value) });
+    if (authVersion !== state.authVersion) return;
     showJob(job); watchJob(job.id); toast('任务已提交，生成后会自动保存');
-  } catch (error) { toast(error.message, true); if (error.status === 401) openAuth(); }
-  finally { state.busy = false; $('generate-button').disabled = false; $('generate-label').textContent = isVideo() ? '生成视频' : '生成图像'; }
+  } catch (error) {
+    if (authVersion === state.authVersion) { toast(error.message, true); if (error.status === 401) openAuth(); }
+  } finally {
+    if (authVersion === state.authVersion) { state.busy = false; $('generate-button').disabled = false; $('generate-label').textContent = isVideo() ? '生成视频' : '生成图像'; }
+  }
 }
 // 根据服务器任务状态刷新预览、下载和取消按钮；只有 completed 且有输出文件才显示结果。
 function showJob(job) {
@@ -272,13 +287,15 @@ function showJob(job) {
 // 向服务器表达取消意愿，等待状态更新；收到响应不代表 GPU 已经停止。
 async function stopGeneration(job, button) {
   if (!job || terminal(job) || button.disabled) return;
+  const authVersion = state.authVersion;
   button.disabled = true;
   try {
     const result = await post('/api/jobs/' + job.id + '/cancel');
+    if (authVersion !== state.authVersion) return;
     if (state.job?.id === job.id) { showJob(result); if (!terminal(result)) watchJob(job.id); }
     if (collectionOpen()) loadHistory();
     toast(terminal(result) ? '任务已经结束' : '已请求终止，正在等待生成服务确认');
-  } catch (error) { toast(error.message, true); button.disabled = false; }
+  } catch (error) { if (authVersion === state.authVersion) { toast(error.message, true); button.disabled = false; } }
 }
 // 绑定 stop-generation 的 onclick 事件；注册回调后，用户操作时才执行处理逻辑。
 $('stop-generation').onclick = () => stopGeneration(state.job, $('stop-generation'));
@@ -319,7 +336,7 @@ function watchJob(id) {
   // 轮询兜底：请求完成后再安排下一次，避免 setInterval 在网络很慢时堆积并发请求。
   async function poll() {
     if (!active()) return;
-    try { update(await api(`/api/jobs/${id}`)); } catch (error) { if (error.status === 401 || error.status === 404) { stopWatching(); toast(error.message, true); return; } }
+    try { update(await api(`/api/jobs/${id}`)); } catch (error) { if (!active()) return; if (error.status === 401 || error.status === 404) { stopWatching(); toast(error.message, true); return; } }
     if (active()) state.watchTimer = setTimeout(poll, 3000);
   }
   // 建立当前网站同源 WebSocket；HTTPS 页面必须使用 wss，避免浏览器拦截混合内容。
@@ -336,14 +353,7 @@ function watchJob(id) {
 // 把历史作品参数回填表单；视频还要读取原首帧，不会在回填时自动提交生成。
 async function reuse(job) {
   $('mode').value = job.mode || 'text_to_image'; setMode(); clearInput();
-  if (job.mode === 'image_to_video' && job.input_url) {
-    try {
-      const response = await fetch(job.input_url, {credentials: 'same-origin'});
-      if (!response.ok) throw new Error('首帧读取失败，请重新上传');
-      const data = await readFile(await response.blob());
-      state.inputData = data.split(',')[1]; $('input-preview').src = data; $('input-preview').hidden = false;
-    } catch (error) { toast(error.message, true); }
-  }
+  const inputVersion = state.inputVersion;
   // entries 把对象变成键值对数组；find 找到步数对应档位，?.[0] 在未找到时返回 undefined。
   // 其他写法：?? 只替换 null/undefined；|| 还会替换 0、false、空字符串，不可无条件互换。
   const preset = Object.entries(qualitySteps[job.mode || 'text_to_image']).find(([,steps]) => steps === job.steps)?.[0];
@@ -358,6 +368,15 @@ async function reuse(job) {
   const match = document.querySelector(`input[name="ratio"][value="${job.width},${job.height}"]`);
   if (match) { match.checked = true; match.dispatchEvent(new Event('change')); }
   location.hash = '#create'; $('prompt').focus(); toast('已填入原始提示词与参数');
+  if (job.mode === 'image_to_video' && job.input_url) {
+    try {
+      const response = await fetch(job.input_url, {credentials: 'same-origin'});
+      if (!response.ok) throw new Error('首帧读取失败，请重新上传');
+      const data = await readFile(await response.blob());
+      if (inputVersion !== state.inputVersion) return;
+      state.inputData = data.split(',')[1]; $('input-preview').src = data; $('input-preview').hidden = false;
+    } catch (error) { if (inputVersion === state.inputVersion) toast(error.message, true); }
+  }
 }
 // 绑定 reuse-button 的 onclick 事件；注册回调后，用户操作时才执行处理逻辑。
 $('reuse-button').onclick = () => { if (state.job) reuse(state.job); };
@@ -423,18 +442,21 @@ async function loadHistory() {
 async function changeRecord(job, action, button) {
   if (button.disabled) return false;
   button.disabled = true;
+  const authVersion = state.authVersion;
   try {
     if (action === 'restore') await post('/api/jobs/' + job.id + '/restore');
     else await api('/api/jobs/' + job.id + (action === 'permanent' ? '?permanent=true' : ''), { method: 'DELETE', body: '{}' });
+    if (authVersion !== state.authVersion) return false;
     if (state.job?.id === job.id) { stopWatching(); state.job = null; resetPreview(); }
     toast(action === 'restore' ? '已恢复至我的作品' : action === 'permanent' ? '已永久删除记录和网站保存的图片' : '已移入回收站，可随时恢复');
     await loadHistory();
     return true;
   } catch (error) {
+    if (authVersion !== state.authVersion) return false;
     if (action === 'permanent') $('delete-error').textContent = error.message;
     else toast(error.message, true);
     return false;
-  } finally { button.disabled = false; }
+  } finally { if (authVersion === state.authVersion) button.disabled = false; }
 }
 // 永久删除前先弹出确认框；默认聚焦取消按钮，降低误操作风险。
 function confirmDeletion(job) {
@@ -449,9 +471,10 @@ $('delete-dialog').addEventListener('cancel', (event) => { if ($('confirm-delete
 $('confirm-delete').onclick = async () => {
   const job = state.deleteJob;
   if (!job) return;
+  const authVersion = state.authVersion;
   $('cancel-delete').disabled = true;
-  try { if (await changeRecord(job, 'permanent', $('confirm-delete'))) $('delete-dialog').close(); }
-  finally { $('cancel-delete').disabled = false; }
+  try { if (await changeRecord(job, 'permanent', $('confirm-delete')) && authVersion === state.authVersion) $('delete-dialog').close(); }
+  finally { if (authVersion === state.authVersion) $('cancel-delete').disabled = false; }
 };
 // 绑定 history-start 的 onclick 事件；注册回调后，用户操作时才执行处理逻辑。
 $('history-start').onclick = () => { if (state.user) location.hash = '#create'; else openAuth(); };
@@ -479,11 +502,16 @@ window.addEventListener('pagehide', stopWatching);
 // 初始化路由和健康检查，尝试恢复登录及进行中的任务；访客也能先填写描述。
 async function init() {
   route(); health();
+  const initialAuthVersion = state.authVersion;
   try {
-    setUser(await api('/api/auth/me'));
+    const user = await api('/api/auth/me');
+    if (initialAuthVersion !== state.authVersion) return;
+    setUser(user);
     if (collectionOpen()) loadHistory();
     else {
+      const authVersion = state.authVersion;
       const recent = await api('/api/jobs');
+      if (authVersion !== state.authVersion) return;
       const active = recent.items.find((job) => !terminal(job));
       if (active) { showJob(active); watchJob(active.id); }
     }
@@ -534,7 +562,8 @@ async function loadLoginRecords(page = 1) {
     $('login-records-prev').disabled = result.page <= 1;
     $('login-records-next').disabled = result.page * result.page_size >= result.total;
   } catch (error) {
-    if (version === loginRecordsVersion) list.textContent = error.message;
+    if (version !== loginRecordsVersion) return;
+    list.textContent = error.message;
     if (error.status === 401) { $('login-history-dialog').close(); setUser(null); openAuth(); }
   }
 }
@@ -627,7 +656,7 @@ $('profile-avatar-file').onchange = async () => {
     if (version !== profileEditVersion) return;
     profileAvatarData = data.split(',')[1]; profileRemoveAvatar = false; profileDirty = true;
     renderAvatar($('profile-avatar'), data, state.user?.username);
-  } catch (error) { $('profile-save-error').textContent = error.message; }
+  } catch (error) { if (version === profileEditVersion) $('profile-save-error').textContent = error.message; }
 };
 // 绑定 profile-remove-avatar 的 onclick 事件；注册回调后，用户操作时才执行处理逻辑。
 $('profile-remove-avatar').onclick = () => {
@@ -637,15 +666,15 @@ $('profile-remove-avatar').onclick = () => {
 // 绑定 profile-form 的 onsubmit 事件；注册回调后，用户操作时才执行处理逻辑。
 $('profile-form').onsubmit = async event => {
   event.preventDefault(); $('profile-save').disabled = true; $('profile-save-error').textContent = '';
-  const userId = state.user?.id; state.profileVersion++;
+  const authVersion = state.authVersion; state.profileVersion++;
   for (const id of ['profile-avatar-file', 'profile-gender', 'profile-remove-avatar']) $(id).disabled = true;
   try {
     const profile = await post('/api/profile', {gender: $('profile-gender').value, avatar: profileAvatarData, remove_avatar: profileRemoveAvatar});
-    if (state.user?.id !== userId) return;
+    if (state.authVersion !== authVersion) return;
     profileAvatarData = null; profileRemoveAvatar = false; profileEditVersion++; profileDirty = false; $('profile-avatar-file').value = '';
     paintProfile(profile); toast('个人资料已保存');
-  } catch (error) { $('profile-save-error').textContent = error.message; }
-  finally { $('profile-save').disabled = false; for (const id of ['profile-avatar-file', 'profile-gender', 'profile-remove-avatar']) $(id).disabled = false; }
+  } catch (error) { if (state.authVersion === authVersion) $('profile-save-error').textContent = error.message; }
+  finally { if (state.authVersion === authVersion) { $('profile-save').disabled = false; for (const id of ['profile-avatar-file', 'profile-gender', 'profile-remove-avatar']) $(id).disabled = false; } }
 };
 // 页面重新可见或计时器触发时检查北京时间日期，跨天后请求服务器签到。
 function refreshDailyProfile() {

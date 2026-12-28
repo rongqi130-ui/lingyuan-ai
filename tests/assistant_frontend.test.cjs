@@ -15,9 +15,9 @@ function deferred() {
 }
 
 function fixture() {
-  const elements = new Map(), listeners = new Map(), chats = [], statuses = [];
+  const elements = new Map(), listeners = new Map(), chats = [], statuses = [], reused = [];
   class Element {
-    constructor() { this.children = []; this.textContent = ''; this.value = ''; this.hidden = false; this.disabled = false; }
+    constructor(tag) { this.tag = tag; this.children = []; this.textContent = ''; this.value = ''; this.hidden = false; this.disabled = false; }
     append(...nodes) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(n => n !== this); }
     replaceChildren() { this.children = []; }
@@ -34,15 +34,16 @@ function fixture() {
     LingyuanApp: {
       getUser: () => user,
       toast() {},
+      reuse(job) { reused.push(job); },
       api() { const result = deferred(); statuses.push(result); return result.promise; },
       post(_url, payload) { const result = deferred(); chats.push({ ...result, payload }); return result.promise; },
     },
     addEventListener(name, fn) { listeners.set(name, fn); },
   };
-  const document = { getElementById: get, createElement: () => new Element(), querySelectorAll: () => [] };
+  const document = { getElementById: get, createElement: tag => new Element(tag), querySelectorAll: () => [] };
   vm.runInNewContext(source, { window, document });
   return {
-    chats, statuses, get,
+    chats, statuses, reused, get,
     change(next) { user = next; listeners.get('lingyuan:userchange')?.(); },
     send(message) { get('assistant-input').value = message; return get('assistant-form').onsubmit({ preventDefault() {} }); },
     text() { return get('assistant-messages').children.map(n => n.textContent).join(' '); },
@@ -109,4 +110,26 @@ test('a stale 401 response cannot log out a newly authenticated account', async 
   assert.equal(logoutCount, 0);
   await assert.rejects(api('/api/assistant/chat'), /expired/);
   assert.equal(logoutCount, 1);
+});
+
+test('video reference uses video preview and reuses the full prompt, duration and first-frame URL', async () => {
+  const f = fixture();
+  const request = f.send('find a previous video');
+  const prompt = 'a long original video prompt '.repeat(30);
+  f.chats[0].resolve({reply: 'reference', refs: [{
+    job_id:'vid', mode:'image_to_video', prompt, width:832, height:480,
+    steps:35, seed:'42', frames:81, input_url:'/api/jobs/vid/input',
+    thumbnail_url:'/api/jobs/vid/images/0'
+  }]});
+  await request;
+  const card = f.get('assistant-messages').children.find(n => n.className === 'assistant-card');
+  assert.equal(card.children[0].tag, 'video');
+  const reuse = card.children.find(n => n.className === 'assistant-card-actions').children[0];
+  reuse.onclick();
+  assert.equal(f.reused[0].prompt, prompt);
+  assert.equal(f.reused[0].frames, 81);
+  assert.equal(f.reused[0].input_url, '/api/jobs/vid/input');
+  f.change({id: 2});
+  reuse.onclick();
+  assert.equal(f.reused.length, 1);
 });
