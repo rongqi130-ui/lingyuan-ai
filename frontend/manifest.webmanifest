@@ -2,7 +2,7 @@
   "id": "/",
   "name": "灵元造境 AI",
   "short_name": "灵元造境",
-  "description": "中文描述创意，生成图像与视频；跨设备查看个人作品。",
+  "description": "中文描述创意生成图像与视频，内置 RAG 提示词检索与 AI 创作助手；跨设备查看个人作品。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/#create",

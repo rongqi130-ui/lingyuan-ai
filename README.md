@@ -73,7 +73,7 @@ py -3.13 -m venv .venv
 
 ## 部署准备
 
-已提供 Dockerfile 与 Compose 配置。需要 Docker 环境，`.env` 中设置 `DB_PASSWORD` 和另外生成的 `MYSQL_ROOT_PASSWORD`，执行 `docker compose up --build -d`。此路径尚需在目标服务器验证。Docker 中访问宿主机 ComfyUI 使用 `DOCKER_COMFY_URL`；ComfyUI 必须允许容器网络访问，且不应向公网开放。
+已提供 Dockerfile 与 Compose 配置（本地 `compose.yaml` 与生产 `compose.production.yaml` 均已内置 `assistant-data` 向量/模型缓存卷及助手环境变量透传）。需要 Docker 环境，`.env` 中设置 `DB_PASSWORD` 和另外生成的 `MYSQL_ROOT_PASSWORD`，执行 `docker compose up --build -d`。此路径尚需在目标服务器验证。Docker 中访问宿主机 ComfyUI 使用 `DOCKER_COMFY_URL`；ComfyUI 必须允许容器网络访问，且不应向公网开放。
 
 正式上线时使用 HTTPS 反向代理，设置 `APP_ORIGINS=https://你的域名` 和 `COOKIE_SECURE=1`，代理 `/api/` 的 HTTP 与 WebSocket 请求。当前任务调度为单进程实现，**只运行一个 worker**；多实例部署前应改用独立任务队列及分布式限流。数据库使用仍有安全更新的 MySQL 版本。
 

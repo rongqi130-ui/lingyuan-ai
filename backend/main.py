@@ -156,7 +156,11 @@ async def lifespan(app):
     await asyncio.gather(*pending, return_exceptions=True)
     engine.dispose()
 
-app = FastAPI(title='灵元造境 AI · 图像与视频创作平台', lifespan=lifespan)
+app = FastAPI(
+    title='灵元造境 AI · 图像与视频创作平台',
+    description='支持文生图、图生视频，以及内置智能创作助手（RAG 向量检索与 Groq Function Calling，写操作须用户确认后执行）。',
+    lifespan=lifespan,
+)
 
 # HTTP 中间件：写操作验证来源和 JSON 类型，响应统一添加安全头与缓存策略。
 # 注意：这里只用 Content-Length 做提前检查；它不是完整的流式请求体大小限制。

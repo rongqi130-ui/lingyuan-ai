@@ -31,13 +31,19 @@ services:
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
       JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
       LOGIN_GEO_LOOKUP: ${LOGIN_GEO_LOOKUP:-1}
+      ASSISTANT_VECTOR_ENABLED: ${ASSISTANT_VECTOR_ENABLED:-1}
+      ASSISTANT_RATE_PER_MINUTE: ${ASSISTANT_RATE_PER_MINUTE:-5}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - image-data:/app/storage
+      - assistant-data:/app/.runtime
     depends_on:
       db:
         condition: service_healthy
 volumes:
   mysql-data:
   image-data:
+  assistant-data:
