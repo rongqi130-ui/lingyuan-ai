@@ -651,4 +651,7 @@ function refreshDailyProfile() {
 document.addEventListener('visibilitychange', refreshDailyProfile);
 setInterval(refreshDailyProfile, 60000);
 
+// 暴露最小前端桥接接口给创作助手脚本（同为同源外部脚本，遵守 CSP script-src 'self'）。
+window.LingyuanApp = { api, post, reuse, toast, getUser: () => state.user };
+
 init();

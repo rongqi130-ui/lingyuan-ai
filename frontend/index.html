@@ -16,8 +16,10 @@
   <title>灵元造境 AI · 图像与视频创作平台</title>
   <link rel="icon" href="/favicon.svg?v=lingyuan1" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css?v=accountfallback3">
+  <link rel="stylesheet" href="/assistant.css?v=1">
   <!-- defer 等 HTML 解析完再执行脚本，确保 getElementById 能找到页面控件；脚本保持文档顺序。 -->
-  <script src="/app.js?v=accountmenu4" defer></script>
+  <script src="/app.js?v=assistant1" defer></script>
+  <script src="/assistant.js?v=1" defer></script>
   <script src="/pwa.js?v=1" defer></script>
 </head>
 <body>
@@ -173,6 +175,24 @@
     <p class="small muted">使用同一个网站地址和账号，即可在各端查看作品。安装后生成仍需联网；临时网址变化后，需要从新网址重新安装。</p>
     <button id="pwa-install-action" class="primary-button" type="button" hidden>安装到此设备</button>
   </dialog>
+  <button type="button" id="assistant-fab" class="assistant-fab" aria-controls="assistant-panel" aria-expanded="false"><span aria-hidden="true">✳</span>创作助手</button>
+  <aside id="assistant-panel" class="assistant-panel" aria-label="智能创作助手" hidden>
+    <div class="assistant-head">
+      <div><strong>智能创作助手</strong><small id="assistant-status">检索个人提示词 · 查询任务状态</small></div>
+      <button type="button" id="assistant-close" class="dialog-close" aria-label="关闭创作助手">×</button>
+    </div>
+    <div id="assistant-messages" class="assistant-messages" aria-live="polite"></div>
+    <div class="assistant-chips" aria-label="快捷提问">
+      <button type="button" data-prompt="参考我过去画过的作品，帮我推荐一个适合现在的画面方向">参考我的历史推荐</button>
+      <button type="button" data-prompt="我近7天有哪些生成失败的任务？帮我挑一条重试">查近期失败任务</button>
+      <button type="button" data-prompt="帮我准备一张雨夜霓虹赛博朋克城市的文生图，宽幅构图">帮我准备新画面</button>
+    </div>
+    <form id="assistant-form" class="assistant-form">
+      <label for="assistant-input" class="assistant-sr">给创作助手发送消息</label>
+      <textarea id="assistant-input" rows="2" maxlength="1000" placeholder="例如：找一条我画过的古风提示词，改成雪天氛围…"></textarea>
+      <button type="submit" id="assistant-send" class="primary-button">发送</button>
+    </form>
+  </aside>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

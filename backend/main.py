@@ -25,11 +25,11 @@ import httpx
 from fastapi import FastAPI, Request, Response, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select, func, delete, inspect
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .db import Base, engine, DB, User, Session, LoginRecord, Profile, CheckIn, Job, ROOT, now, serialize
-from . import generator, profiles
+from . import generator, profiles, assistant, vector_store
 from .login_history import client_ip, location_for, device_for
 
 log = logging.getLogger(__name__)
@@ -486,9 +486,8 @@ def normalize_input(value):
         raise HTTPException(422, '请上传有效 PNG、JPEG 或 WebP 图片，文件不超过 10 MB、像素不超过 1600 万')
 
 # 以请求 UUID 实现重复提交识别，按用户限制活跃任务数，先提交数据库记录，再启动后台任务。
-@app.post('/api/jobs', status_code=202)
-async def generate(body: Generate, request: Request):
-    user = current_user(request)
+# 抽成独立内部函数供 /api/jobs 与智能助手确认接口共用，保证行锁、并发上限与幂等规则只有一份实现。
+def create_job_for_user(user, body: Generate):
     job_id = str(body.request_id)
     # 为这段操作创建数据库会话，离开 with 时关闭；成功写入仍需显式 commit。
     with DB() as db:
@@ -519,6 +518,11 @@ async def generate(body: Generate, request: Request):
         result = serialize(job)
     generator.start_job(job_id)
     return result
+
+@app.post('/api/jobs', status_code=202)
+async def generate(body: Generate, request: Request):
+    user = current_user(request)
+    return create_job_for_user(user, body)
 
 # 根据 trash 选择正常作品或回收站；所有查询都附带当前用户条件，每页 12 条。
 @app.get('/api/jobs')
@@ -557,7 +561,9 @@ def remove_job(job_id: str, request: Request, permanent: bool = False):
             job.deleted_at = job.deleted_at or now()
             # 提交当前事务，改动才真正持久保存；后续抛异常不会自动撤销这次已提交的数据。
             db.commit()
-            return {'ok': True, 'deleted_at': job.deleted_at.isoformat() + 'Z'}
+            payload = {'ok': True, 'deleted_at': job.deleted_at.isoformat() + 'Z'}
+            vector_store.safe_remove(job.id)
+            return payload
         if job.deleted_at is None:
             raise HTTPException(409, '请先将作品移入回收站')
         # Only unlink recorded files inside this specific UUID directory.
@@ -581,9 +587,11 @@ def remove_job(job_id: str, request: Request, permanent: bool = False):
                 folder.rmdir()
         except OSError:
             raise HTTPException(503, '图片文件暂时无法删除，请稍后重试')
+        removed_id = str(job.id)
         db.delete(job)
         # 提交当前事务，改动才真正持久保存；后续抛异常不会自动撤销这次已提交的数据。
         db.commit()
+        vector_store.safe_remove(removed_id)
         return {'ok': True}
 
 # 恢复就是清空软删除时间，不重新执行生成，也不复制图片。
@@ -596,7 +604,9 @@ def restore_job(job_id: str, request: Request):
         job.deleted_at = None
         # 提交当前事务，改动才真正持久保存；后续抛异常不会自动撤销这次已提交的数据。
         db.commit()
-        return serialize(job)
+        result = serialize(job)
+        vector_store.safe_upsert(job.id)
+        return result
 
 
 # 记录取消意愿并确保后台处理运行；是否真正终止由 generator 核验后更新。
@@ -694,6 +704,57 @@ async def progress(socket: WebSocket, job_id: str):
             await socket.close(code=1011)
         except RuntimeError:
             pass
+
+# 智能创作助手：接口必须注册在静态文件根挂载之前。只读工具由模型循环自动调用；写操作经确认接口落库。
+class AssistantTurn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    role: Literal['user', 'assistant']
+    content: str = Field(min_length=1, max_length=500)
+
+
+class AssistantChatRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    message: str = Field(min_length=1, max_length=1000)
+    history: list[AssistantTurn] = Field(default_factory=list, max_length=6)
+
+    @field_validator('message')
+    @classmethod
+    def not_blank_message(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError('请输入想问创作助手的内容')
+        return value
+
+
+class AssistantConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    proposal_id: str = Field(min_length=32, max_length=36)
+    approved: bool = True
+
+
+@app.get('/api/assistant/status')
+def assistant_status(request: Request):
+    current_user(request)
+    return assistant.status()
+
+
+@app.post('/api/assistant/chat')
+async def assistant_chat(body: AssistantChatRequest, request: Request):
+    user = current_user(request)
+    return await assistant.chat(user.id, body.message, [turn.model_dump() for turn in body.history])
+
+
+@app.post('/api/assistant/confirm')
+def assistant_confirm(body: AssistantConfirmRequest, request: Request):
+    user = current_user(request)
+    proposal = assistant.get_proposal(user.id, body.proposal_id)
+    if not body.approved:
+        return {'ok': True, 'approved': False}
+    # 用 proposal_id 推导确定性的 request_id：重复点击确认或并发重放都会命中原任务的幂等逻辑。
+    request_id = uuid.uuid5(uuid.NAMESPACE_URL, str(proposal['proposal_id']))
+    gen_body = Generate(request_id=request_id, mode='text_to_image', **proposal['body'])
+    job = create_job_for_user(user, gen_body)
+    return {'ok': True, 'approved': True, 'job': job}
 
 # 最后挂载前端静态文件；放在 API 路由之后，避免根路径挂载抢先匹配接口。
 app.mount('/', StaticFiles(directory=ROOT / 'frontend', html=True), name='frontend')

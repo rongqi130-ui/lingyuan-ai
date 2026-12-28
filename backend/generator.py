@@ -191,6 +191,22 @@ async def save_outputs(client, job_id, record):
         descriptors.append({'kind': 'video' if video else 'image', 'name': name, 'url': f'/api/jobs/{job_id}/images/{index}'})
     update(job_id, images=descriptors, status='completed', progress=100,
            message='生成完成，已保存到我的作品', completed_at=now())
+    _schedule_vector_sync(job_id)
+
+
+# 向量索引写入放到独立线程与后台任务里执行，不占用生成事件循环，也不影响任务完成状态。
+vector_tasks = set()
+
+def _schedule_vector_sync(job_id):
+    async def _sync():
+        try:
+            from . import vector_store
+            await asyncio.to_thread(vector_store.safe_upsert, job_id)
+        except Exception:
+            pass
+    task = asyncio.create_task(_sync())
+    vector_tasks.add(task)
+    task.add_done_callback(vector_tasks.discard)
 
 # 检查取消标志，只请求取消对应 prompt_id；随后核对队列和历史，避免把“已请求”误当“已停止”。
 # 对比案例：单人调试可用全局 interrupt；多人网站不能这样做，否则会终止其他用户的任务。

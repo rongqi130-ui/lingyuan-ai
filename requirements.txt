@@ -8,3 +8,5 @@ websockets>=14,<17
 python-dotenv>=1,<2
 
 Pillow>=11,<13
+chromadb>=1.0,<2
+fastembed>=0.6,<1

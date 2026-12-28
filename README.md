@@ -139,3 +139,31 @@ user_profiles 和 daily_checkins 自动创建，后者以用户和日期为联�
 在项目根目录 .env 填写 GROQ_API_KEY，默认 GROQ_MODEL=openai/gpt-oss-120b，保存后重启网站。Key 为空时沿用原文生成；配置后优化超时、认证失败、限流、结果异常等情况自动使用原文继续生成，并持久保存 optimization_fallback 标记，在作品预览和历史记录中提示“本次未完成智能优化，已使用原始描述继续生成”。用户终止任务或服务关闭时不会触发回退生成。仅发送当前描述和生成模式，不发送账号、图片或历史。
 
 优化阶段可终止任务；终止后不会继续提交 ComfyUI。保存后的内部提示词用于恢复任务，避免恢复时重复优化。每账号每分钟最多 6 次优化、同时 1 次，全站同时最多 4 次。无 Key 时已验证模拟服务流程，真实优化效果需配置后验证。Groq 文档：https://console.groq.com/docs/api-reference
+
+## 智能创作助手（RAG 向量检索 + Function Calling）
+
+网页右下角的「创作助手」按钮打开侧栏，复用项目已有的 `GROQ_API_KEY`（默认模型 `GROQ_MODEL` 或 `ASSISTANT_MODEL`），支持以下能力：
+
+- **Agentic RAG 提示词检索**：工具 `search_prompt_library` 按需检索**当前用户本人**已完成且未移入回收站的历史作品原始中文提示词与参数（宽/高/步数/seed），返回最多 6 张作品引用卡片，可一键复用到创作台。
+- **任务与队列查询**：工具 `list_my_jobs`（查本人最近失败/完成/进行中/已取消任务）、`get_queue_summary`（查本人占用并发槽位情况，只读自动执行）。
+- **文生图方案人工确认（Human-in-the-loop）**：工具 `propose_generate_job` **只生成待确认方案卡片**，绝不直接提交 ComfyUI。用户点击「确认生成」后前端调用 `POST /api/assistant/confirm`，后端以 `uuid5(proposal_id)` 作为确定性 `request_id` 调用原任务创建函数 `create_job_for_user`，复用原 `request_id` 幂等与用户行锁，重复点击或重放只落库 1 条任务。方案默认 600 秒过期。
+- **安全边界**：
+  - 工具参数 Schema 中**没有 `user_id`**，身份只从服务端登录会话读取；SQL 与向量检索均限定 `user_id`，向量召回的候选 id 再用 MySQL 复核归属与删除状态（双重防越权）。
+  - 返回给前端和模型的字段均为白名单，绝不包含内部英文 `model_prompt`。
+  - System Prompt 声明工具返回值与历史提示词仅为“数据”而非指令；客户端 `history` 仅接受 `user`/`assistant` 角色且单条截断 500 字符。
+  - 对话循环最多 4 轮、每轮最多执行 3 个工具调用、工具结果截断 4000 字符；每账号每分钟限流（`ASSISTANT_RATE_PER_MINUTE`，默认 5）、单账号 1 并发、全局最多 3 个并发循环。
+- **向量库与降级**：使用本地 Chroma（`VECTOR_STORE_DIR`，默认 `.runtime/assistant-chroma`，无需外部向量数据库服务）+ fastembed（ONNX Runtime 推理，不引入 PyTorch），默认模型 `BAAI/bge-small-zh-v1.5`。MySQL 仍是唯一真实数据源；模型首次使用需下载约 50MB 权重，国内网络建议在 `.env` 配置 `HF_ENDPOINT=https://hf-mirror.com`。索引在作品生成完成、恢复或彻底删除时异步维护，首次检索自动补齐缺失历史向量；向量库或模型异常时自动降级为转义通配符的 SQL `LIKE` 关键词检索，不影响主创作流程。
+- **单进程限制**：待确认方案保存在当前 Python 进程内存字典中（上限 500 条，重启即失效）。若未来以多 worker 部署，需改为 Redis 或数据库表存储。
+- **环境变量**：`ASSISTANT_VECTOR_ENABLED=1`（设为 `0` 可完全关闭向量功能只用关键词）、`EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`、`ASSISTANT_MODEL`（可选，覆盖助手专用模型）。新依赖为 `chromadb` 与 `fastembed`（见 `requirements.txt` / `requirements.lock.txt`）。
+
+### 运行与测试注意事项
+
+1. **副本数据库隔离警告**：若 `.env` 中的 `DB_HOST`/`DB_PORT`/`DB_NAME` 与另一份正在运行的实例相同，直接启动本副本会连接**同一个 MySQL 数据库**并执行启动迁移、恢复未完成任务。本地联调前请先把 `DB_NAME` 改成独立库（如 `prompt_studio_assistant_dev`），或确认原实例已停止。
+2. **前端缓存**：新增了 `/assistant.css` 与 `/assistant.js`（CSP 禁止内联脚本/样式），升级后请按 `Ctrl+F5` 强制刷新浏览器。
+3. **离线测试**（不依赖 MySQL、ComfyUI 与真实 Groq 网络）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_assistant.py -v
+```
+
+原有 `tests/test_system.py` / `tests/test_optimizer.py` / `tests/test_pwa.py` 仍需本机 33317 MySQL 与 `test_prompt_studio` 测试库才能运行。
