@@ -52,7 +52,12 @@ def env(monkeypatch):
     main.ORIGINS.add(GOOD_ORIGIN)
 
     started_jobs: list[str] = []
-    monkeypatch.setattr(main.generator, 'start_job', lambda job_id: started_jobs.append(job_id))
+    def start_job_on_event_loop(job_id):
+        # The real scheduler calls asyncio.create_task; a sync FastAPI route cannot do this.
+        asyncio.get_running_loop()
+        started_jobs.append(job_id)
+
+    monkeypatch.setattr(main.generator, 'start_job', start_job_on_event_loop)
 
     # 未以 with 方式启动 TestClient 时不会执行 lifespan，手动标记数据库就绪并测试后还原。
     old_ready = getattr(main.app.state, 'db_ready', False)

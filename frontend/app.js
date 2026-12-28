@@ -5,7 +5,7 @@
 // 用一个短函数按 id 获取 DOM 元素；这里只是项目自定义助手，不是 jQuery。
 const $ = (id) => document.getElementById(id);
 // 集中保存页面状态；watchId/historyVersion/profileVersion 用来识别并忽略过期异步响应。
-const state = { profile: null, profileVersion: 0, user: null, job: null, page: 1, authMode: 'login', pendingGenerate: false, busy: false, socket: null, watchTimer: null, watchId: 0, toastTimer: null, historyVersion: 0 };
+const state = { authVersion: 0, profile: null, profileVersion: 0, user: null, job: null, page: 1, authMode: 'login', pendingGenerate: false, busy: false, socket: null, watchTimer: null, watchId: 0, toastTimer: null, historyVersion: 0 };
 // 把后端状态编码映射成中文；存储用稳定编码，显示用可替换文案。
 const labels = { optimizing: '正在优化描述', cancelling: '正在终止', cancelled: '已终止', queued: '队列中', submitting: '正在提交', running: '生成中', completed: '已完成', failed: '未完成' };
 // 终态包括成功、失败、取消；到达终态后停止监听，但仍保留历史记录。
@@ -22,12 +22,13 @@ function toast(message, error = false) {
 }
 // 统一请求入口：同源 Cookie 自动随请求发送；统一解析 JSON 与错误，不让各页面重复写错误处理。
 async function api(path, options = {}) {
+  const authVersion = state.authVersion;
   // await 等待网络结果；展开运算符 ... 合并选项，后面的同名字段覆盖前面的值。
   const response = await fetch(path, { credentials: 'same-origin', ...options, headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers } });
   let data;
   try { data = await response.json(); } catch { throw new Error('服务返回异常，请稍后重试'); }
   if (!response.ok) {
-    if (response.status === 401 && !path.includes('/auth/')) setUser(null);
+    if (response.status === 401 && !path.includes('/auth/') && authVersion === state.authVersion) setUser(null);
     const message = Array.isArray(data.detail) ? '输入格式不正确，请检查用户名、密码或生成参数' : data.detail || '请求失败，请稍后重试';
     throw Object.assign(new Error(message), { status: response.status });
   }
@@ -39,6 +40,8 @@ function post(path, data = {}) { return api(path, { method: 'POST', body: JSON.s
 function setUser(user) {
   closeAccountMenu();
   const prior = state.user;
+  const identityChanged = prior?.id !== user?.id;
+  if (identityChanged) state.authVersion++;
   state.user = user;
   $('user-name').textContent = user?.username || '访客';
   $('avatar').textContent = user ? user.username[0].toUpperCase() : '访';
@@ -53,6 +56,7 @@ function setUser(user) {
     state.profile = null; state.profileVersion++; $('profile-content').hidden = true; $('profile-form').reset();
     clearInput(); stopWatching(); state.job = null; state.historyVersion++; $('history-grid').replaceChildren(); resetPreview();
   }
+  if (identityChanged) window.dispatchEvent(new Event('lingyuan:userchange'));
   if (user) refreshProfile();
 }
 // 清理预览，暂停视频并移除 src，防止旧视频继续播放或被误认为新结果。

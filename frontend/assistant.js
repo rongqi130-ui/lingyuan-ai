@@ -15,8 +15,10 @@
   const statusEl = $('assistant-status');
 
   let history = [];
-  let lastUserId = null;
+  let lastUserId;
+  let conversationVersion = 0;
   let sending = false;
+  const isCurrent = version => version === conversationVersion;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -59,6 +61,7 @@
   }
 
   function renderProposals(proposals) {
+    const version = conversationVersion;
     for (const item of proposals) {
       const body = item.body || {};
       const card = el('div', 'assistant-card');
@@ -73,22 +76,27 @@
       noBtn.type = 'button';
       const statusText = el('span', 'assistant-done', '');
       okBtn.onclick = async () => {
+        if (!isCurrent(version)) return;
         okBtn.disabled = true; noBtn.disabled = true;
         try {
           const res = await app.post('/api/assistant/confirm', { proposal_id: item.proposal_id, approved: true });
+          if (!isCurrent(version)) return;
           const jobId = res.job ? res.job.id.slice(0, 8) : '';
           card.querySelector('.assistant-card-meta').textContent = '方案已确认并提交';
           okBtn.remove(); noBtn.remove();
           statusText.textContent = '已提交到创作队列（编号 ' + jobId + '），可在「我的作品」查看进度';
           app.toast('创作任务已提交，生成需要一些时间');
         } catch (error) {
+          if (!isCurrent(version)) return;
           okBtn.disabled = false; noBtn.disabled = false;
           app.toast(error.message || '提交失败，请稍后重试', true);
         }
       };
       noBtn.onclick = async () => {
+        if (!isCurrent(version)) return;
         okBtn.disabled = true; noBtn.disabled = true;
         try { await app.post('/api/assistant/confirm', { proposal_id: item.proposal_id, approved: false }); } catch (e) { /* 忽略取消失败不影响本地隐藏 */ }
+        if (!isCurrent(version)) return;
         okBtn.remove(); noBtn.remove();
         statusText.textContent = '已忽略此方案';
       };
@@ -100,7 +108,12 @@
   }
 
   function resetConversation(user) {
+    conversationVersion++;
     history = [];
+    sending = false;
+    sendBtn.disabled = false;
+    input.value = '';
+    statusEl.textContent = user ? '正在检查助手状态…' : '未登录 · 登录后可检索你的个人提示词';
     messagesEl.replaceChildren();
     if (user) {
       addBubble('assistant', '你好，我是你的创作助手。我可以帮你找以前写过的提示词、查最近的失败任务，或者准备一份文生图方案供你确认。');
@@ -130,15 +143,22 @@
   }
 
   async function refreshStatus() {
+    const version = conversationVersion;
     if (!app.getUser()) { statusEl.textContent = '未登录 · 登录后可检索你的个人提示词'; return; }
     try {
       const s = await app.api('/api/assistant/status');
+      if (!isCurrent(version)) return;
       if (!s.configured) { statusEl.textContent = '服务端未配置 GROQ_API_KEY，助手暂不可用'; return; }
       statusEl.textContent = s.vector?.vector_enabled ? '在线 · 支持历史提示词语义检索' : '在线 · 工具查询模式（向量检索已关闭）';
     } catch (e) {
-      statusEl.textContent = e.message || '状态检查失败';
+      if (isCurrent(version)) statusEl.textContent = e.message || '状态检查失败';
     }
   }
+
+  window.addEventListener('lingyuan:userchange', () => {
+    syncUser();
+    if (!panel.hidden) refreshStatus();
+  });
 
   fab.onclick = () => setOpen(panel.hidden);
   closeBtn.onclick = () => setOpen(false);
@@ -159,6 +179,7 @@
     const message = input.value.trim();
     if (!message) return;
 
+    const version = conversationVersion;
     sending = true;
     sendBtn.disabled = true;
     input.value = '';
@@ -167,6 +188,7 @@
     try {
       const payloadHistory = history.slice(-6).map(t => ({ role: t.role, content: t.content.slice(0, 500) }));
       const data = await app.post('/api/assistant/chat', { message, history: payloadHistory });
+      if (!isCurrent(version)) return;
       pendingBubble.remove();
       addBubble('assistant', data.reply || '（模型未返回文字）');
       if (Array.isArray(data.refs) && data.refs.length) renderRefs(data.refs);
@@ -174,12 +196,15 @@
       history.push({ role: 'user', content: message.slice(0, 500) }, { role: 'assistant', content: (data.reply || '').slice(0, 500) });
       history = history.slice(-6);
     } catch (error) {
+      if (!isCurrent(version)) return;
       pendingBubble.remove();
       addBubble('assistant', '出错了：' + (error.message || '请求失败，请稍后重试'));
     } finally {
-      sending = false;
-      sendBtn.disabled = false;
-      scrollBottom();
+      if (isCurrent(version)) {
+        sending = false;
+        sendBtn.disabled = false;
+        scrollBottom();
+      }
     }
   };
 

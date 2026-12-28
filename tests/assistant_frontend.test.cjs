@@ -1,0 +1,112 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../frontend/assistant.js'), 'utf8');
+const appSource = fs.readFileSync(path.join(__dirname, '../frontend/app.js'), 'utf8');
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+function fixture() {
+  const elements = new Map(), listeners = new Map(), chats = [], statuses = [];
+  class Element {
+    constructor() { this.children = []; this.textContent = ''; this.value = ''; this.hidden = false; this.disabled = false; }
+    append(...nodes) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(n => n !== this); }
+    replaceChildren() { this.children = []; }
+    setAttribute() {}
+    addEventListener() {}
+    focus() {}
+  }
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  let user = { id: 1 };
+  const window = {
+    LingyuanApp: {
+      getUser: () => user,
+      toast() {},
+      api() { const result = deferred(); statuses.push(result); return result.promise; },
+      post(_url, payload) { const result = deferred(); chats.push({ ...result, payload }); return result.promise; },
+    },
+    addEventListener(name, fn) { listeners.set(name, fn); },
+  };
+  const document = { getElementById: get, createElement: () => new Element(), querySelectorAll: () => [] };
+  vm.runInNewContext(source, { window, document });
+  return {
+    chats, statuses, get,
+    change(next) { user = next; listeners.get('lingyuan:userchange')?.(); },
+    send(message) { get('assistant-input').value = message; return get('assistant-form').onsubmit({ preventDefault() {} }); },
+    text() { return get('assistant-messages').children.map(n => n.textContent).join(' '); },
+  };
+}
+
+test('logout immediately clears the open assistant and unsent input', async () => {
+  const f = fixture();
+  const request = f.send('previous account prompt');
+  f.get('assistant-input').value = 'unsent text';
+  f.change(null);
+  assert.equal(f.get('assistant-input').value, '');
+  assert.equal(f.get('assistant-send').disabled, false);
+  assert.ok(!f.text().includes('previous account prompt'));
+  f.chats[0].resolve({ reply: 'stale reply' });
+  await request;
+  assert.ok(!f.text().includes('stale reply'));
+});
+
+test('old success/failure cannot change new conversation or re-enable its send button', async () => {
+  for (const failure of [false, true]) {
+    const f = fixture();
+    const old = f.send('old message');
+    f.change(null);
+    f.change({ id: 1 }); // same user logging in again is still a new session
+    const fresh = f.send('new message');
+    assert.equal(f.chats.length, 2);
+    assert.equal(f.chats[1].payload.history.length, 0);
+    if (failure) f.chats[0].reject(new Error('old error'));
+    else f.chats[0].resolve({ reply: 'old reply' });
+    await old;
+    assert.equal(f.get('assistant-send').disabled, true);
+    assert.ok(!f.text().includes('old'));
+    f.chats[1].resolve({ reply: 'new reply' });
+    await fresh;
+    assert.ok(f.text().includes('new reply'));
+    assert.equal(f.get('assistant-send').disabled, false);
+  }
+});
+
+test('delayed assistant status cannot overwrite guest status', async () => {
+  const f = fixture();
+  f.change({ id: 2 });
+  assert.equal(f.statuses.length, 1);
+  f.change(null);
+  f.statuses[0].resolve({ configured: true, vector: { vector_enabled: true } });
+  await Promise.resolve();
+  assert.ok(f.get('assistant-status').textContent.includes('未登录'));
+});
+
+test('a stale 401 response cannot log out a newly authenticated account', async () => {
+  // Extract the actual unified API function without initializing unrelated DOM controllers.
+  const apiSource = appSource.slice(appSource.indexOf('async function api('), appSource.indexOf('function post('));
+  const pending = deferred();
+  const state = { authVersion: 1 };
+  let logoutCount = 0;
+  const api = vm.runInNewContext(apiSource + '\napi', {
+    fetch: () => pending.promise, state, setUser: () => { logoutCount++; },
+  });
+  const result = api('/api/assistant/chat');
+  state.authVersion++;
+  pending.resolve({ ok: false, status: 401, json: async () => ({ detail: 'expired' }) });
+  await assert.rejects(result, /expired/);
+  assert.equal(logoutCount, 0);
+  await assert.rejects(api('/api/assistant/chat'), /expired/);
+  assert.equal(logoutCount, 1);
+});
