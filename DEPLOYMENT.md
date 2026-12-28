@@ -36,9 +36,10 @@ PWA 安装需要 HTTPS；当前电脑上的 localhost/127.0.0.1 是开发例外�
           Caddy（80/443、证书、WebSocket）
               ↓ 内部网络
           FastAPI（单进程）
-            ├─ MySQL：账号、头像、签到、任务记录
+            ├─ MySQL：账号、头像、签到、任务记录（向量库的唯一数据源）
             ├─ storage：图片、视频、首帧
-            ├─ Groq：可选的后台提示词优化
+            ├─ .runtime：智能创作助手的向量索引与 Embedding 模型缓存（派生数据）
+            ├─ Groq：可选的后台提示词优化与创作助手 Function Calling 对话
             └─ ComfyUI：GPU 推理服务及现有模型
 ```
 
@@ -76,9 +77,22 @@ MYSQL_ROOT_PASSWORD=另一个不同的随机管理员密码
 COMFY_URL=http://host.docker.internal:8188
 GROQ_API_KEY=你的Groq密钥
 GROQ_MODEL=openai/gpt-oss-120b
+
+# 智能创作助手可选配置（留默认即可）
+ASSISTANT_VECTOR_ENABLED=1
+ASSISTANT_RATE_PER_MINUTE=5
+# ASSISTANT_MODEL=openai/gpt-oss-120b
+# HF_ENDPOINT=https://hf-mirror.com
 ```
 
-`APP_DOMAIN` 只填写域名，不带 `https://`、端口或路径。Groq Key 可留空，此时直接使用中文原文生成。网站会自动设置 `APP_ORIGINS=https://域名` 和安全 Cookie，前端无需重新编译。不要在聊天、截图或源码仓库中公布密码或 Key。
+`APP_DOMAIN` 只填写域名，不带 `https://`、端口或路径。Groq Key 可留空，此时直接使用中文原文生成，创作助手也会显示未启用（不影响其他功能）。网站会自动设置 `APP_ORIGINS=https://域名` 和安全 Cookie，前端无需重新编译。不要在聊天、截图或源码仓库中公布密码或 Key。
+
+智能创作助手说明：
+
+- 助手复用 `GROQ_API_KEY`（也可用 `ASSISTANT_MODEL` 指定独立的工具调用模型），写操作只生成方案卡片，必须由用户在网页点击「确认生成」后才会真正提交 ComfyUI。
+- 向量检索使用镜像内本地 Chroma 与 ONNX Embedding 模型（`BAAI/bge-small-zh-v1.5`，无需 PyTorch 或外部向量数据库），数据保存在命名卷 `assistant-data`（挂载到 `/app/.runtime`）。生产 Compose 默认配置 `HF_ENDPOINT=https://hf-mirror.com` 方便国内服务器首次下载约 50MB 模型权重；若服务器海外网络可直连 HuggingFace，可在 `.env.production` 把 `HF_ENDPOINT` 改为 `https://huggingface.co`。
+- 首次对话触发向量检索时会下载模型并补齐本人历史向量，首次请求可能需要几十秒；若服务器完全无法下载模型，或不想运行向量检索，把 `ASSISTANT_VECTOR_ENABLED` 设为 `0` 并重建 web 容器即可自动使用关键词检索（其余工具与确认闭环照常工作）。
+- 更新代码新增 `chromadb`、`fastembed` 依赖后，必须执行下方带 `--build` 的命令重建镜像（仅 `restart` 不会安装新依赖）。镜像已预建 `/app/.runtime` 并授权给普通用户 `studio`，首次挂载命名卷会自动继承权限。
 
 ```bash
 chmod 600 deploy/.env.production
@@ -111,7 +125,7 @@ docker compose --env-file deploy/.env.production -f compose.production.yaml exec
 docker compose --env-file deploy/.env.production -f compose.production.yaml up -d --build
 ```
 
-网站保持单进程运行，因为任务调度和限流当前在进程内。不要直接扩容多个 web 副本。现有 MySQL 和作品使用命名卷保存；同一部署重新构建不会清空。换域名会更换浏览器的存储与安装身份，各设备需从新域名重新登录及安装。
+网站保持单进程运行，因为任务调度、限流和助手待确认方案（内存存储，10 分钟过期）都在当前进程内。不要直接扩容多个 web 副本，也不要把 CMD 的 `--workers` 改成大于 1（否则用户确认方案时可能打到另一个进程而提示方案不存在）。现有 MySQL、作品和助手向量数据（`assistant-data` 卷）使用命名卷保存；同一部署重新构建不会清空。换域名会更换浏览器的存储与安装身份，各设备需从新域名重新登录及安装。
 
 PWA 的 Service Worker 更新会提示用户刷新，不强制刷新未提交的描述/图片。每次修改 `frontend/sw.js` 的离线资源列表或离线资源内容时，同时递增 `CACHE_NAME` 版本。页面、主脚本和样式要求重新验证缓存；用户刷新即可读取线上版本。
 
@@ -132,7 +146,7 @@ docker compose --env-file deploy/.env.production -f compose.production.yaml run 
 docker compose --env-file deploy/.env.production -f compose.production.yaml start web proxy
 ```
 
-检查两个备份命令退出成功、文件大小合理，并将备份复制到另一台设备；不能仅以“文件存在”判断备份成功。恢复操作会覆盖数据，只在确认目标是准备恢复的新/空实例后进行：先启动数据库，停止 web/proxy，将 SQL 导入 `prompt_studio`，再把对应 storage 归档解压到 `image-data` 卷，保持文件所有者为镜像中的 studio 用户，最后启动 web/proxy。两个备份必须配套，不要混用不同日期。
+检查两个备份命令退出成功、文件大小合理，并将备份复制到另一台设备；不能仅以“文件存在”判断备份成功。`assistant-data` 卷（向量索引和模型缓存）属于派生数据，可以不备份：恢复后首次检索会自动从 MySQL 重新补齐向量。恢复操作会覆盖数据，只在确认目标是准备恢复的新/空实例后进行：先启动数据库，停止 web/proxy，将 SQL 导入 `prompt_studio`，再把对应 storage 归档解压到 `image-data` 卷，保持文件所有者为镜像中的 studio 用户，最后启动 web/proxy。两个备份必须配套，不要混用不同日期。
 
 当前本地 Windows 项目已有账号和作品时，Docker 首次启动不会自动迁移它们。迁移前停止本地网站写入，使用 MySQL 导出工具连接 `127.0.0.1:33317`，导出 `prompt_studio`（包括头像二进制数据），并复制 `E:\123\prompt-studio\storage`。不要直接把 Windows 的 `.runtime/mysql-data` 覆盖到 Linux 的数据库卷；应使用 SQL 导入。
 
@@ -148,6 +162,10 @@ docker compose --env-file deploy/.env.production -f compose.production.yaml star
 | Caddy 证书未签发 | DNS、80/443、防火墙、AAAA 记录、proxy 日志 |
 | Docker 网络创建冲突 | 生产配置使用 172.30.88.0/24；若与现有网络冲突，同时修改 subnet、proxy 固定 IP 和 web 的 forwarded-allow-ips，三者保持一致 |
 | 离线后无法看历史 | 预期行为：不将账号、作品、下载文件缓存在 Service Worker；联网后重新登录或查看 |
+| 网页右下角没有助手按钮 | 确认拉取的是最新代码，浏览器按 Ctrl+F5 强制刷新；检查 `/assistant.js`、`/assistant.css` 返回 200 |
+| 助手提示未启用或 503 | 检查 `deploy/.env.production` 是否填写了 `GROQ_API_KEY` 并重新执行 `up -d` 使容器环境变量生效 |
+| 点「确认生成」提示方案不存在或已过期 | 方案默认 10 分钟过期，或重启/多 worker 导致内存提案丢失；重新对话生成方案即可，确认只运行 1 个 web worker |
+| 向量检索没命中但关键词能查到 | 首次索引正在补齐或模型未下载完成；查看 `logs web` 中向量降级告警，必要时设 `ASSISTANT_VECTOR_ENABLED=0` 或检查 `HF_ENDPOINT` |
 
 配置中的 172.30.88.10 是专门给 Caddy 的容器 IP，FastAPI 只信任该代理提供的转发头，避免公网任意伪造来源 IP。不要直接改为通配信任。
 

@@ -11,8 +11,8 @@ RUN pip install --no-cache-dir -r requirements.lock.txt
 COPY backend /app/backend
 # 复制 HTML、CSS、JavaScript 和 PWA 静态资源。
 COPY frontend /app/frontend
-# 创建普通用户及可写作品目录，降低进程使用 root 权限的范围。
-RUN useradd --create-home studio && mkdir /app/storage && chown studio:studio /app/storage
+# 创建普通用户及可写作品/向量索引目录，降低进程使用 root 权限的范围。
+RUN useradd --create-home studio && mkdir -p /app/storage /app/.runtime && chown -R studio:studio /app/storage /app/.runtime
 # 后续进程使用 studio 用户身份运行。
 USER studio
 # 声明应用端口；这本身不会把端口发布到宿主机公网。
