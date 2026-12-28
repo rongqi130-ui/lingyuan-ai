@@ -749,7 +749,7 @@ async def assistant_chat(body: AssistantChatRequest, request: Request):
 
 
 @app.post('/api/assistant/confirm')
-def assistant_confirm(body: AssistantConfirmRequest, request: Request):
+async def assistant_confirm(body: AssistantConfirmRequest, request: Request):
     user = current_user(request)
     proposal = assistant.get_proposal(user.id, body.proposal_id)
     if not body.approved:

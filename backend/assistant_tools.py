@@ -201,12 +201,14 @@ def _search_library(user_id: int, params: SearchPromptArgs) -> dict[str, Any]:
         # 只向模型提供创作所需字段；缩略图字段也保留，方便前端展示引用。
         items.append({
             'job_id': str(item.get('job_id')),
-            'prompt': str(item.get('prompt', ''))[:600],
+            'prompt': str(item.get('prompt', ''))[:3000],
             'width': int(item.get('width', 1024)),
             'height': int(item.get('height', 1024)),
             'steps': int(item.get('steps', 8)),
             'seed': str(item.get('seed', '')),
             'mode': str(item.get('mode', 'text_to_image')),
+            'frames': int(item.get('frames') or 49),
+            'input_url': item.get('input_url'),
             'thumbnail_url': item.get('thumbnail_url'),
             'score': item.get('score'),
         })

@@ -262,14 +262,21 @@ async def run(job_id):
             job = db.get(Job, job_id)
         if not job or job.status in TERMINAL:
             return
+        # 总超时涵盖优化、上传和提交前的等待；重启不延长旧任务寿命。
+        remaining = int(os.getenv('JOB_TIMEOUT_SECONDS', '1800')) - (now() - job.created_at).total_seconds()
+        deadline = time.monotonic() + max(0, remaining)
+
+        def require_submission_time():
+            if time.monotonic() >= deadline:
+                raise RuntimeError('等待超时，尚未提交生成任务，请重新生成。')
+
         if not job.prompt_id:
             if await handle_cancellation(None, job_id):
                 return
+            require_submission_time()
             if not await prepare_model_prompt(job):
                 return
-        # 总超时减去任务已存续时间；服务重启后不能重新给旧任务无限延长等待。
-        remaining = int(os.getenv('JOB_TIMEOUT_SECONDS', '1800')) - (now() - job.created_at).total_seconds()
-        deadline = time.monotonic() + max(0, remaining)
+            require_submission_time()
         # HTTP 与 WebSocket 使用对应协议，并附带任务 client_id，以接收匹配的生成事件。
         ws_url = COMFY.replace('http://', 'ws://', 1).replace('https://', 'wss://', 1) + '/ws?clientId=' + job.client_id
         async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
@@ -282,9 +289,7 @@ async def run(job_id):
             except Exception:
                 log.info('ComfyUI WebSocket unavailable; using history fallback')
             if not job.prompt_id:
-                # Persist an ambiguous submission state before the network request.
-                # On restart do not resubmit: the remote queue may already contain it.
-                update(job_id, status='submitting', message='正在提交工作流')
+                require_submission_time()
                 uploaded_image = None
                 if job.mode == 'image_to_video':
                     input_path = STORAGE / job.id / job.input_image
@@ -298,6 +303,9 @@ async def run(job_id):
                     uploaded_image = (info.get('subfolder', '').strip('/') + '/' + info['name']).lstrip('/')
                 if await handle_cancellation(client, job_id):
                     return
+                require_submission_time()
+                # Only mark ambiguous submission immediately before sending /prompt.
+                update(job_id, status='submitting', message='正在提交工作流')
                 # 真正把修改后的节点字典提交到 GPU 队列；远端 prompt_id 与网站 job_id 是两套编号。
                 response = await client.post(COMFY + '/prompt', json={'prompt': workflow_for(job, uploaded_image), 'client_id': job.client_id})
                 if response.status_code >= 400:

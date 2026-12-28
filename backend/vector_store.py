@@ -112,6 +112,8 @@ def public_item(job: Job, score: float | None = None) -> dict[str, Any]:
         'steps': int(job.steps),
         'seed': str(job.seed),
         'mode': str(job.mode),
+        'frames': int(job.frames or 49),
+        'input_url': f'/api/jobs/{job.id}/input' if job.input_image else None,
         'created_at': job.created_at.isoformat() + 'Z' if job.created_at else None,
         'thumbnail_url': thumb,
     }
