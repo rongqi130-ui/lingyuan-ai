@@ -53,8 +53,8 @@ SYSTEM_PROMPT = """你是「灵元造境 AI」的内置创作助手，帮助用�
 7. 用简洁、自然的中文回答；如果引用了检索到的历史提示词，可以简要说明借鉴了哪一点。不要向用户提及或展示任何内部英文模型提示词字段。"""
 
 
-def configured() -> bool:
-    return bool(llm_providers.providers(assistant=True))
+def configured(user_id=None) -> bool:
+    return bool(llm_providers.providers(assistant=True, user_id=user_id))
 
 
 def _model_name() -> str:
@@ -62,20 +62,21 @@ def _model_name() -> str:
     return available[0].model if available else None
 
 
-def status() -> dict[str, Any]:
+def status(user_id=None) -> dict[str, Any]:
     """状态查询保持轻量，绝不触发 Embedding 模型下载。"""
+    from . import model_settings
+    available = llm_providers.providers(assistant=True, user_id=user_id)
     return {
-        'configured': configured(),
-        'model': _model_name(),
-        'providers': [p.public() for p in llm_providers.providers(assistant=True)],
+        'configured': bool(available),
+        'model': available[0].model if available else None,
+        'providers': [p.public() for p in available],
+        'model_management_enabled': model_settings.enabled(),
         'vector': vector_store.status(),
     }
 
 
 def _acquire_slot(user_id: int) -> None:
     global _active_loops
-    if not configured():
-        raise HTTPException(503, '智能创作助手尚未启用，请在 .env 配置模型服务')
     now_mono = time.monotonic()
     max_per_min = int(os.getenv('ASSISTANT_RATE_PER_MINUTE', '5'))
     with _limiter_lock:
@@ -118,7 +119,7 @@ async def _next_completion(available, payload):
             if provider.id == 'groq':
                 data = await _call_groq(llm_providers.model_payload(provider, payload))
             else:
-                data = await llm_providers.request_completion(provider, payload)
+                data = await llm_providers.request_completion(provider, payload, total_timeout=25 if provider.id.startswith('custom-') else 55)
             try:
                 msg = data['choices'][0]['message']
                 if not isinstance(msg, dict):
@@ -229,7 +230,7 @@ def _collect_refs(tool_name: str, tool_result: dict[str, Any], refs: dict[str, d
 async def chat(user_id: int, message: str, history: list[dict[str, Any]] | None = None, provider: str = 'auto') -> dict[str, Any]:
     """执行一轮最多 MAX_ROUNDS 步的 Function Calling 对话循环。"""
     user_id = int(user_id)
-    available = llm_providers.select(provider, assistant=True)
+    available = llm_providers.select(provider, assistant=True, user_id=user_id)
     preferred = available[0].id
     _acquire_slot(user_id)
     try:

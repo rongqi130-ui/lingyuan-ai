@@ -36,6 +36,18 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 # 登录会话表：浏览器持有随机 token，数据库只保存 token 的 SHA-256 摘要及有效期。
+class AssistantModel(Base):
+    __tablename__ = 'assistant_models'
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    base_url: Mapped[str] = mapped_column(String(500))
+    model: Mapped[str] = mapped_column(String(180))
+    encrypted_key: Mapped[str] = mapped_column(Text)
+    priority: Mapped[int] = mapped_column(Integer, default=10)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class Session(Base):
     __tablename__ = 'sessions'
     # 随机会话凭证的摘要，用作会话主键。

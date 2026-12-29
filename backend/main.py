@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import select, func, delete, inspect
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .db import Base, engine, DB, User, Session, LoginRecord, Profile, CheckIn, Job, ROOT, now, serialize
-from . import generator, profiles, assistant, vector_store
+from . import generator, profiles, assistant, vector_store, model_settings
 from .login_history import client_ip, location_for, device_for
 
 log = logging.getLogger(__name__)
@@ -720,7 +720,7 @@ class AssistantChatRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     message: str = Field(min_length=1, max_length=1000)
     history: list[AssistantTurn] = Field(default_factory=list, max_length=6)
-    provider: Literal['auto', 'groq', 'backup'] = 'auto'
+    provider: str = Field(default='auto', pattern=r'^(auto|groq|backup|custom-[0-9a-f]{32})$')
 
     @field_validator('message')
     @classmethod
@@ -739,8 +739,56 @@ class AssistantConfirmRequest(BaseModel):
 
 @app.get('/api/assistant/status')
 def assistant_status(request: Request):
-    current_user(request)
-    return assistant.status()
+    user = current_user(request)
+    return assistant.status(user.id)
+
+
+@app.get('/api/assistant/models')
+def assistant_models(request: Request):
+    user = current_user(request)
+    return {'enabled': model_settings.enabled(), 'models': model_settings.list_models(user.id)}
+
+
+def model_admin(request):
+    user = current_user(request)
+    limit_auth(request)
+    model_settings.authorize(request.headers.get('x-model-admin-token', ''))
+    return user
+
+
+async def model_json(request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError()
+        return body
+    except ValueError:
+        raise HTTPException(422, '无效的模型配置')
+
+
+@app.post('/api/assistant/models')
+async def create_assistant_model(request: Request):
+    user = model_admin(request)
+    return model_settings.save(user.id, await model_json(request))
+
+
+@app.put('/api/assistant/models/{model_id}')
+async def update_assistant_model(model_id: str, request: Request):
+    user = model_admin(request)
+    return model_settings.save(user.id, await model_json(request), model_id)
+
+
+@app.delete('/api/assistant/models/{model_id}')
+def delete_assistant_model(model_id: str, request: Request):
+    user = model_admin(request)
+    model_settings.remove(user.id, model_id)
+    return {'ok': True}
+
+
+@app.post('/api/assistant/models/{model_id}/test')
+async def test_assistant_model(model_id: str, request: Request):
+    user = model_admin(request)
+    return await model_settings.test_connection(user.id, model_id)
 
 
 @app.post('/api/assistant/chat')

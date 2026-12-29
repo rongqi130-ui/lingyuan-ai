@@ -14,8 +14,75 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend import assistant, assistant_tools, main, vector_store
-from backend.db import Base, Job, User, now
+from backend import assistant, assistant_tools, main, vector_store, model_settings
+from backend.db import Base, Job, User, AssistantModel, now
+
+
+def test_web_model_management_isolation_and_fallback(env, monkeypatch):
+    from backend import llm_providers
+    import httpx
+    monkeypatch.setenv('LLM_MODEL_ADMIN_TOKEN', 't' * 40)
+    client = env['client']
+    headers = {'origin': GOOD_ORIGIN, 'x-test-user': '1', 'x-model-admin-token': 't' * 40}
+    body = {'name': 'Personal', 'base_url': 'https://models.example/v1',
+            'model': 'example-chat', 'api_key': 'private-dummy-key', 'priority': 2, 'enabled': True}
+    assert client.post('/api/assistant/models', json=body, headers={'origin': GOOD_ORIGIN}).status_code == 403
+    assert client.post('/api/assistant/models', json=body, headers={'x-model-admin-token': 't'*40}).status_code == 403
+    main.attempts.clear()
+    result = client.post('/api/assistant/models', json=body, headers=headers)
+    assert result.status_code == 200, result.text
+    pid = result.json()['id']
+    assert 'private-dummy-key' not in result.text
+    with env['session_factory']() as db:
+        assert db.get(AssistantModel, pid).encrypted_key != body['api_key']
+    assert client.get('/api/assistant/models', headers=headers).json()['models'][0]['id'] == pid
+    bob = dict(headers, **{'x-test-user': '2'})
+    assert client.get('/api/assistant/models', headers=bob).json()['models'] == []
+    assert client.put('/api/assistant/models/'+pid, json=body, headers=bob).status_code == 404
+    assert client.request('DELETE', '/api/assistant/models/'+pid, json={}, headers=bob).status_code == 404
+    assert 'private-dummy-key' not in client.get('/api/assistant/status', headers=headers).text
+    assert client.get('/api/assistant/status', headers=headers).json()['providers'][0]['id'] == pid
+    assert client.get('/api/assistant/status', headers=bob).json()['providers'][0]['id'] == 'groq'
+    assert client.put('/api/assistant/models/'+pid, json=dict(body, base_url='https://other.example/v1', api_key=''), headers=headers).status_code == 422
+    calls = []
+    def handler(req):
+        payload = json.loads(req.content)
+        calls.append((req.url.host, req.headers['authorization']))
+        if req.url.host == 'models.example':
+            if isinstance(payload.get('tool_choice'), dict):
+                return httpx.Response(200, json=groq_tool_reply([tool_call('check', 'lingyuan_connection_check', {})]))
+            return httpx.Response(403)
+        return httpx.Response(200, json=groq_text_reply('backup reply'))
+    real = httpx.AsyncClient
+    monkeypatch.setattr(llm_providers.httpx, 'AsyncClient', lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    assert client.post('/api/assistant/models/'+pid+'/test', json={}, headers=headers).json()['ok']
+    assert client.post('/api/assistant/chat', json={'message':'hello','provider':'auto'}, headers=headers).json()['fallback']
+    assert calls[-2:] == [('models.example','Bearer private-dummy-key'), ('api.groq.com','Bearer test-only-dummy-key')]
+    assert client.post('/api/assistant/chat', json={'message':'hello','provider':pid}, headers=bob).status_code == 503
+    assert client.put('/api/assistant/models/'+pid, json=dict(body, api_key='', enabled=False), headers=headers).status_code == 200
+    assert client.get('/api/assistant/status', headers=headers).json()['providers'][0]['id'] == 'groq'
+    assert client.request('DELETE', '/api/assistant/models/'+pid, json={}, headers=headers).status_code == 200
+    assert client.get('/api/assistant/models', headers=headers).json()['models'] == []
+    main.attempts.clear()
+
+
+def test_web_model_validation_and_disabled_management(env, monkeypatch):
+    client = env['client']
+    headers = {'origin': GOOD_ORIGIN, 'x-test-user': '1', 'x-model-admin-token': 's'*40}
+    body = {'name':'x','base_url':'https://example.com/v1','model':'m','api_key':'secret-test'}
+    main.attempts.clear()
+    assert client.post('/api/assistant/models', json=body, headers=headers).status_code == 503
+    monkeypatch.setenv('LLM_MODEL_ADMIN_TOKEN', 's'*40)
+    for bad in ['http://192.168.1.1/v1','https://user:pass@example.com/v1',
+                'https://example.com/v1?key=x','https://example.com/v1/chat/completions']:
+        res = client.post('/api/assistant/models', json=dict(body, base_url=bad), headers=headers)
+        assert res.status_code == 422 and 'secret-test' not in res.text
+    for i in range(4):
+        assert client.post('/api/assistant/models', json=dict(body, priority=10-i), headers=headers).status_code == 200
+    assert client.post('/api/assistant/models', json=body, headers=headers).status_code == 409
+    rows = client.get('/api/assistant/models', headers=headers).json()['models']
+    assert [r['priority'] for r in rows] == [7,8,9,10]
+    main.attempts.clear()
 
 GOOD_ORIGIN = 'http://127.0.0.1:8008'
 
@@ -40,12 +107,13 @@ def env(monkeypatch):
         connect_args={'check_same_thread': False},
         poolclass=StaticPool,
     )
-    Base.metadata.create_all(engine, tables=[User.__table__, Job.__table__])
+    Base.metadata.create_all(engine, tables=[User.__table__, Job.__table__, AssistantModel.__table__])
     session_factory = sessionmaker(engine, expire_on_commit=False)
 
     monkeypatch.setattr(assistant_tools, 'DB', session_factory)
     monkeypatch.setattr(vector_store, 'DB', session_factory)
     monkeypatch.setattr(main, 'DB', session_factory)
+    monkeypatch.setattr(model_settings, 'DB', session_factory)
     monkeypatch.setenv('GROQ_API_KEY', 'test-only-dummy-key')
     monkeypatch.setenv('ASSISTANT_RATE_PER_MINUTE', '50')
     monkeypatch.setenv('ASSISTANT_VECTOR_ENABLED', '0')
