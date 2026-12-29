@@ -1,4 +1,4 @@
-# 智能创作助手核心：Groq Function Calling 工具循环、限流与并发保护、待确认写操作方案存储。
+# 智能创作助手核心：兼容 OpenAI 的 Function Calling 工具循环、限流与并发保护、待确认写操作方案存储。
 # 安全边界：只读工具自动执行；写操作只生成带过期时间的 proposal，绝不在这里直接调用 ComfyUI。
 """Agentic tool-calling loop for Lingyuan assistant; side effects require user confirmation."""
 from __future__ import annotations
@@ -13,16 +13,14 @@ import uuid
 from collections import defaultdict, deque
 from typing import Any
 
-import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from . import vector_store
+from . import vector_store, llm_providers
 from .assistant_tools import (
     ALLOWED_TOOL_NAMES, READONLY_TOOL_NAMES, TOOLS_SCHEMA, execute_readonly_tool,
     validate_proposal_args,
 )
-from .prompt_optimizer import ENDPOINT
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +31,7 @@ PROPOSAL_TTL_SECONDS = 600
 MAX_STORED_PROPOSALS = 500
 TOOL_RESULT_CHAR_LIMIT = 4000
 
-# 独立的限流与并发计数（与提示词优化互不占名额，但共用 GROQ_API_KEY）。
+# 独立的限流与并发计数（与提示词优化互不占名额，共用模型服务配置）。
 attempts: dict[int, deque[float]] = defaultdict(deque)
 active_users: set[int] = set()
 _active_loops = 0
@@ -56,18 +54,20 @@ SYSTEM_PROMPT = """你是「灵元造境 AI」的内置创作助手，帮助用�
 
 
 def configured() -> bool:
-    return bool(os.getenv('GROQ_API_KEY', '').strip())
+    return bool(llm_providers.providers(assistant=True))
 
 
 def _model_name() -> str:
-    return os.getenv('ASSISTANT_MODEL', '').strip() or os.getenv('GROQ_MODEL', '').strip() or 'openai/gpt-oss-120b'
+    available = llm_providers.providers(assistant=True)
+    return available[0].model if available else None
 
 
 def status() -> dict[str, Any]:
     """状态查询保持轻量，绝不触发 Embedding 模型下载。"""
     return {
         'configured': configured(),
-        'model': _model_name() if configured() else None,
+        'model': _model_name(),
+        'providers': [p.public() for p in llm_providers.providers(assistant=True)],
         'vector': vector_store.status(),
     }
 
@@ -75,7 +75,7 @@ def status() -> dict[str, Any]:
 def _acquire_slot(user_id: int) -> None:
     global _active_loops
     if not configured():
-        raise HTTPException(503, '智能创作助手尚未启用，请在 .env 配置 GROQ_API_KEY')
+        raise HTTPException(503, '智能创作助手尚未启用，请在 .env 配置模型服务')
     now_mono = time.monotonic()
     max_per_min = int(os.getenv('ASSISTANT_RATE_PER_MINUTE', '5'))
     with _limiter_lock:
@@ -104,27 +104,37 @@ def _release_slot(user_id: int) -> None:
 
 
 async def _call_groq(payload: dict[str, Any]) -> dict[str, Any]:
-    """调用 Groq OpenAI 兼容接口；独立成函数便于测试替身与统一错误映射。"""
-    key = os.getenv('GROQ_API_KEY', '').strip()
-    try:
-        async with asyncio.timeout(55):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=10), trust_env=False) as client:
-                response = await client.post(
-                    ENDPOINT, headers={'Authorization': 'Bearer ' + key}, json=payload
-                )
-        if response.status_code in (401, 403):
-            raise HTTPException(503, '助手服务认证失败，请联系管理员检查 Groq Key')
-        if response.status_code == 429:
-            raise HTTPException(429, '模型额度不足或请求过多，请稍后再试')
-        if response.status_code >= 400:
-            raise HTTPException(502, '助手模型服务暂时不可用，请稍后重试')
-        return response.json()
-    except HTTPException:
-        raise
-    except (httpx.TimeoutException, TimeoutError):
-        raise HTTPException(504, '助手响应超时，请稍后重试')
-    except httpx.HTTPError:
-        raise HTTPException(502, '暂时无法连接助手模型服务，请稍后重试')
+    """Compatibility entry point for the original Groq provider."""
+    provider = llm_providers.select('groq', assistant=True)[0]
+    return await llm_providers.request_completion(provider, payload)
+
+
+async def _next_completion(available, payload):
+    """Try remaining providers before executing the returned tool calls."""
+    last_error = None
+    while available:
+        provider = available[0]
+        try:
+            if provider.id == 'groq':
+                data = await _call_groq(llm_providers.model_payload(provider, payload))
+            else:
+                data = await llm_providers.request_completion(provider, payload)
+            try:
+                msg = data['choices'][0]['message']
+                if not isinstance(msg, dict):
+                    raise TypeError('Invalid model message')
+            except (KeyError, IndexError, TypeError):
+                raise HTTPException(502, '模型返回格式不完整，请稍后重试')
+            return provider, msg
+        except HTTPException as error:
+            if not llm_providers.retryable(error):
+                raise
+            last_error = error
+            available.pop(0)
+    if last_error is not None:
+        raise last_error
+    raise HTTPException(503, '所有模型服务均不可用')
+
 
 
 def _cleanup_proposals_locked(now_mono: float) -> None:
@@ -216,29 +226,23 @@ def _collect_refs(tool_name: str, tool_result: dict[str, Any], refs: dict[str, d
             }
 
 
-async def chat(user_id: int, message: str, history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """执行一轮最多 MAX_ROUNDS 步的 Groq Function Calling 对话循环。"""
+async def chat(user_id: int, message: str, history: list[dict[str, Any]] | None = None, provider: str = 'auto') -> dict[str, Any]:
+    """执行一轮最多 MAX_ROUNDS 步的 Function Calling 对话循环。"""
     user_id = int(user_id)
+    available = llm_providers.select(provider, assistant=True)
+    preferred = available[0].id
     _acquire_slot(user_id)
     try:
-        model = _model_name()
         messages = _build_messages(message, history or [])
         proposals: list[dict[str, Any]] = []
         refs: dict[str, dict[str, Any]] = {}
 
         for _round in range(MAX_ROUNDS):
             payload: dict[str, Any] = {
-                'model': model, 'messages': messages, 'tools': TOOLS_SCHEMA,
+                'messages': messages, 'tools': TOOLS_SCHEMA,
                 'tool_choice': 'auto', 'temperature': 0.3, 'max_completion_tokens': 2048,
             }
-            if model.startswith('openai/gpt-oss-'):
-                payload['reasoning_effort'] = 'low'
-
-            data = await _call_groq(payload)
-            try:
-                msg = data['choices'][0]['message']
-            except (KeyError, IndexError, TypeError):
-                raise HTTPException(502, '模型返回格式不完整，请稍后重试')
+            selected, msg = await _next_completion(available, payload)
 
             tool_calls = msg.get('tool_calls') or []
             if not tool_calls:
@@ -246,7 +250,8 @@ async def chat(user_id: int, message: str, history: list[dict[str, Any]] | None 
                 if not reply.strip():
                     reply = '我已经准备好方案，你可以在下方卡片确认或调整后再生成。' if proposals else '这次没有查到对应的内容，你可以换个描述再试一次。'
                 return {'reply': reply.strip(), 'proposals': proposals[:MAX_PROPOSALS_PER_CHAT],
-                        'refs': list(refs.values())[:6]}
+                        'refs': list(refs.values())[:6], 'provider': selected.public(),
+                        'fallback': selected.id != preferred}
 
             messages.append({'role': 'assistant', 'content': msg.get('content') or '',
                              'tool_calls': tool_calls})
@@ -296,6 +301,7 @@ async def chat(user_id: int, message: str, history: list[dict[str, Any]] | None 
         return {
             'reply': '这次处理步骤有点多，我没有继续自动调用工具。你可以确认下方已经列出的方案，或把需求拆成两步再发给我。',
             'proposals': proposals[:MAX_PROPOSALS_PER_CHAT], 'refs': list(refs.values())[:6],
+            'provider': selected.public(), 'fallback': selected.id != preferred,
         }
     finally:
         _release_slot(user_id)

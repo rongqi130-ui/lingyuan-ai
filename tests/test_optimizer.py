@@ -168,3 +168,28 @@ def test_groq_payload_and_timeout(monkeypatch):
     assert error.value.status_code == 504
     assert 'private provider details' not in error.value.detail
     assert not optimizer.active_users
+
+
+def test_optimizer_uses_configured_backup_after_groq_forbidden(monkeypatch):
+    monkeypatch.setenv('GROQ_API_KEY', 'fake-primary')
+    monkeypatch.setenv('LLM_BACKUP_BASE_URL', 'https://backup.example/v1')
+    monkeypatch.setenv('LLM_BACKUP_API_KEY', 'fake-backup')
+    monkeypatch.setenv('LLM_BACKUP_MODEL', 'backup-model')
+    seen = []
+
+    def handle(request):
+        seen.append((request.url.host, request.headers['authorization']))
+        if request.url.host == 'api.groq.com':
+            return httpx.Response(403)
+        payload = json.loads(request.content)
+        assert payload['model'] == 'backup-model'
+        assert 'max_tokens' in payload and 'reasoning_effort' not in payload
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+            'message': {'content': ENGLISH}}]})
+
+    monkeypatch.setattr(optimizer.httpx, 'AsyncClient', lambda **kw:
+        REAL_CLIENT(transport=httpx.MockTransport(handle)))
+    result = asyncio.run(optimizer.optimize(optimizer.OptimizePrompt(prompt=CHINESE), 42))
+    assert result['prompt'] == ENGLISH
+    assert seen == [('api.groq.com', 'Bearer fake-primary'), ('backup.example', 'Bearer fake-backup')]
+    assert not optimizer.active_users

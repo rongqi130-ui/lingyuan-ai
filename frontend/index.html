@@ -16,10 +16,10 @@
   <title>灵元造境 AI · 图像与视频创作平台</title>
   <link rel="icon" href="/favicon.svg?v=lingyuan1" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css?v=accountfallback3">
-  <link rel="stylesheet" href="/assistant.css?v=1">
+  <link rel="stylesheet" href="/assistant.css?v=2">
   <!-- defer 等 HTML 解析完再执行脚本，确保 getElementById 能找到页面控件；脚本保持文档顺序。 -->
   <script src="/app.js?v=assistant1" defer></script>
-  <script src="/assistant.js?v=1" defer></script>
+  <script src="/assistant.js?v=2" defer></script>
   <script src="/pwa.js?v=1" defer></script>
 </head>
 <body>
@@ -181,6 +181,7 @@
       <div><strong>智能创作助手</strong><small id="assistant-status">检索个人提示词 · 查询任务状态</small></div>
       <button type="button" id="assistant-close" class="dialog-close" aria-label="关闭创作助手">×</button>
     </div>
+    <div class="assistant-provider"><label for="assistant-provider">模型服务</label><select id="assistant-provider" disabled><option value="auto">自动切换</option></select></div>
     <div id="assistant-messages" class="assistant-messages" aria-live="polite"></div>
     <div class="assistant-chips" aria-label="快捷提问">
       <button type="button" data-prompt="参考我过去画过的作品，帮我推荐一个适合现在的画面方向">参考我的历史推荐</button>

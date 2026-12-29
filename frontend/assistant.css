@@ -56,3 +56,7 @@
   .assistant-fab { right: 16px; bottom: 16px; }
   .assistant-panel { right: 16px; bottom: 70px; height: min(620px, calc(100vh - 92px)); }
 }
+
+.assistant-provider { display:flex; gap:8px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--border,#35382e); font-size:.78rem; }
+.assistant-provider label { color:var(--muted,#a7ab9c); flex-shrink:0; }
+.assistant-provider select { min-width:0; flex:1; padding:5px 8px; border:1px solid var(--border,#35382e); border-radius:8px; background:var(--raised,#272b23); color:var(--text,#eceee6); font:inherit; }

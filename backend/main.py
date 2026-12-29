@@ -720,6 +720,7 @@ class AssistantChatRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     message: str = Field(min_length=1, max_length=1000)
     history: list[AssistantTurn] = Field(default_factory=list, max_length=6)
+    provider: Literal['auto', 'groq', 'backup'] = 'auto'
 
     @field_validator('message')
     @classmethod
@@ -745,7 +746,7 @@ def assistant_status(request: Request):
 @app.post('/api/assistant/chat')
 async def assistant_chat(body: AssistantChatRequest, request: Request):
     user = current_user(request)
-    return await assistant.chat(user.id, body.message, [turn.model_dump() for turn in body.history])
+    return await assistant.chat(user.id, body.message, [turn.model_dump() for turn in body.history], body.provider)
 
 
 @app.post('/api/assistant/confirm')

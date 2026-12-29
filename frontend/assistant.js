@@ -13,6 +13,8 @@
   const input = $('assistant-input');
   const sendBtn = $('assistant-send');
   const statusEl = $('assistant-status');
+  const providerSelect = $('assistant-provider');
+  let providerReady = false;
 
   let history = [];
   let lastUserId;
@@ -118,6 +120,13 @@
     sending = false;
     sendBtn.disabled = false;
     input.value = '';
+    providerReady = false;
+    providerSelect.replaceChildren();
+    const autoOption = el('option', '', '自动切换');
+    autoOption.value = 'auto';
+    providerSelect.append(autoOption);
+    providerSelect.value = 'auto';
+    providerSelect.disabled = true;
     statusEl.textContent = user ? '正在检查助手状态…' : '未登录 · 登录后可检索你的个人提示词';
     messagesEl.replaceChildren();
     if (user) {
@@ -153,8 +162,21 @@
     try {
       const s = await app.api('/api/assistant/status');
       if (!isCurrent(version)) return;
-      if (!s.configured) { statusEl.textContent = '服务端未配置 GROQ_API_KEY，助手暂不可用'; return; }
-      statusEl.textContent = s.vector?.vector_enabled ? '在线 · 支持历史提示词语义检索' : '在线 · 工具查询模式（向量检索已关闭）';
+      if (!s.configured) { statusEl.textContent = '服务端未配置模型服务，助手暂不可用'; return; }
+      const selected = providerSelect.value || 'auto';
+      const choices = [el('option', '', '自动切换（主服务优先）')];
+      choices[0].value = 'auto';
+      for (const p of s.providers || []) {
+        const option = el('option', '', p.name + ' · ' + p.model);
+        option.value = p.id;
+        choices.push(option);
+      }
+      providerSelect.replaceChildren();
+      providerSelect.append(...choices);
+      providerSelect.value = choices.some(o => o.value === selected) ? selected : 'auto';
+      providerReady = true;
+      providerSelect.disabled = sending;
+      statusEl.textContent = s.vector?.vector_enabled ? '已配置 · 支持历史提示词语义检索' : '已配置 · 工具查询模式';
     } catch (e) {
       if (isCurrent(version)) statusEl.textContent = e.message || '状态检查失败';
     }
@@ -187,15 +209,17 @@
     const version = conversationVersion;
     sending = true;
     sendBtn.disabled = true;
+    providerSelect.disabled = true;
     input.value = '';
     addBubble('user', message);
     const pendingBubble = addBubble('assistant', '正在思考与调用工具…', true);
     try {
       const payloadHistory = history.slice(-6).map(t => ({ role: t.role, content: t.content.slice(0, 500) }));
-      const data = await app.post('/api/assistant/chat', { message, history: payloadHistory });
+      const data = await app.post('/api/assistant/chat', { message, history: payloadHistory, provider: providerSelect.value || 'auto' });
       if (!isCurrent(version)) return;
       pendingBubble.remove();
       addBubble('assistant', data.reply || '（模型未返回文字）');
+      if (data.provider) statusEl.textContent = (data.fallback ? '已自动切换 · ' : '当前回复 · ') + data.provider.name + ' · ' + data.provider.model;
       if (Array.isArray(data.refs) && data.refs.length) renderRefs(data.refs);
       if (Array.isArray(data.proposals) && data.proposals.length) renderProposals(data.proposals);
       history.push({ role: 'user', content: message.slice(0, 500) }, { role: 'assistant', content: (data.reply || '').slice(0, 500) });
@@ -208,6 +232,7 @@
       if (isCurrent(version)) {
         sending = false;
         sendBtn.disabled = false;
+        providerSelect.disabled = !providerReady;
         scrollBottom();
       }
     }
