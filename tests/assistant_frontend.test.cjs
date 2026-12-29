@@ -133,3 +133,27 @@ test('video reference uses video preview and reuses the full prompt, duration an
   reuse.onclick();
   assert.equal(f.reused.length, 1);
 });
+
+
+test('configured providers become selectable, chosen provider is sent and fallback is shown', async () => {
+  const f = fixture();
+  f.change({id: 2});
+  f.statuses[0].resolve({configured: true, providers: [
+    {id:'groq', name:'Groq', model:'model-a'}, {id:'backup', name:'Backup', model:'model-b'}
+  ], vector:{vector_enabled:false}});
+  await new Promise(setImmediate);
+  const select = f.get('assistant-provider');
+  assert.equal(select.children.length, 3);
+  assert.equal(select.disabled, false);
+  select.value = 'backup';
+  const reply = f.send('test backup');
+  assert.equal(f.chats[0].payload.provider, 'backup');
+  assert.equal(select.disabled, true);
+  f.chats[0].resolve({reply:'ok', provider:{id:'backup', name:'Backup', model:'model-b'}, fallback:true});
+  await reply;
+  assert.ok(f.get('assistant-status').textContent.includes('已自动切换'));
+  assert.equal(select.disabled, false);
+  f.change(null);
+  assert.equal(select.value, 'auto');
+  assert.equal(select.disabled, true);
+});

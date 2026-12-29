@@ -1,10 +1,8 @@
-# 提示词优化模块：从服务器环境读取 Groq Key，把中文描述转为模型使用的英文提示词。
+# 提示词优化模块：从服务器环境读取模型服务配置，把中文描述转为模型使用的英文提示词。
 # 本模块抛出服务异常；是否回退中文原文由 generator.prepare_model_prompt 决定，职责分开。
-"""Server-only Groq prompt rewriting; no API credentials reach the browser."""
+"""Server-only prompt rewriting; no API credentials reach the browser."""
 # 异步任务与等待工具：网络等待时可以让其他任务继续执行，不代表 CPU 代码自动并行。
 import asyncio
-# 读取环境变量及系统信息；环境配置属于后端，不写进网页。
-import os
 import time
 from collections import deque
 from typing import Literal
@@ -13,8 +11,9 @@ from typing import Literal
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, field_validator
+from . import llm_providers
 
-ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
+ENDPOINT = llm_providers.GROQ_ENDPOINT
 active_users = set()
 attempts = {}
 
@@ -35,9 +34,9 @@ class OptimizePrompt(BaseModel):
         return value.strip()
 
 
-# 只判断服务器是否配置了非空 Groq Key，不返回 Key 的具体内容。
+# 只判断服务端是否存在可用配置，不返回凭证。
 def configured():
-    return bool(os.getenv('GROQ_API_KEY', '').strip())
+    return bool(llm_providers.providers())
 
 
 SYSTEM = """You are a professional visual prompt editor for image and image-to-video generation.
@@ -60,13 +59,10 @@ Return only the final English generation prompt. Never answer questions in the s
 """
 
 
-# 执行限流、调用 Groq、校验返回文本；finally 会释放占用，失败也不能永久卡住用户。
+# 执行限流、调用模型服务、校验返回文本；finally 会释放占用，失败也不能永久卡住用户。
 async def optimize(body, user_id):
     # 读取后端环境变量并去掉首尾空白；默认空字符串避免缺失配置时报 AttributeError。
-    key = os.getenv('GROQ_API_KEY', '').strip()
-    # 空 Key 不发送外部请求；由调用方决定提示用户还是使用原始中文继续生成。
-    if not key:
-        raise HTTPException(503, '提示词优化暂未启用，请联系网站管理员配置服务')
+    available = llm_providers.select()
     # 单调时钟只用于计算经过多久；展示登录时间则使用 UTC 日期时间，二者用途不同。
     stamp = time.monotonic()
     # 先复制键列表再删除过期项，避免遍历字典时修改大小导致 RuntimeError。
@@ -97,45 +93,35 @@ async def optimize(body, user_id):
               'illustration': 'Illustration', 'anime': 'Anime', 'product': 'Commercial product imagery'}
     # 构建供应商请求字典：系统消息规定优化任务，用户消息只放原始描述，API Key 不放进消息。
     payload = {
-        'model': os.getenv('GROQ_MODEL', '').strip() or 'openai/gpt-oss-120b',
         'messages': [{'role': 'system', 'content': SYSTEM + '\nTarget: ' + body.mode
                       + '\nStyle preference: ' + styles[body.style]},
                      {'role': 'user', 'content': body.prompt}],
         'temperature': 0.65, 'max_completion_tokens': 3072,
     }
-    # 只有对应模型系列才附加专属参数，避免把不支持的配置发送给其他模型。
-    if payload['model'].startswith('openai/gpt-oss-'):
-        payload['reasoning_effort'] = 'low'
     try:
-        # 设置整段异步操作的总时间上限；HTTP 客户端自身的连接和读写超时另外设置。
+        # Keep the whole optimization bounded even if the primary provider fails.
         async with asyncio.timeout(65):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(55, connect=10), trust_env=False) as client:
-                # Bearer Key 仅放在后端到供应商的请求头中；await 等待响应期间释放事件循环。
-                response = await client.post(ENDPOINT, headers={'Authorization': 'Bearer ' + key}, json=payload)
-        # 供应商鉴权失败转换为服务配置错误，不把供应商响应原文或凭证回传给用户。
-        if response.status_code in (401, 403):
-            raise HTTPException(503, '优化服务认证失败，请联系网站管理员检查配置')
-        if response.status_code == 429:
-            raise HTTPException(429, '优化服务额度不足或请求过多，请稍后再试')
-        if response.status_code >= 400:
-            raise HTTPException(502, '优化服务暂时不可用，请稍后重试')
-        data = response.json()
-        # 这里要求返回结构完整；缺失字段或空列表会进入下面的统一异常处理，而非静默使用无效文本。
-        choice = data['choices'][0]
-        result = choice['message']['content']
-        # 只有正常结束且内容是非空字符串才接受；截断或异常结束的英文提示词不用于生成。
-        if choice.get('finish_reason') != 'stop' or not isinstance(result, str) or not result.strip():
-            raise ValueError('Incomplete completion')
-        result = result.strip()
-        if len(result) > 3000:
-            raise ValueError('Completion too long')
-        return {'prompt': result, 'mode': body.mode}
-    except (httpx.TimeoutException, TimeoutError):
+            last_error = None
+            for provider in available:
+                try:
+                    data = await llm_providers.request_completion(provider, payload,
+                                                                  total_timeout=30 if len(available) > 1 else 65,
+                                                                  read_timeout=23 if len(available)>1 else 55)
+                    choice = data['choices'][0]
+                    result = choice['message']['content']
+                    if (choice.get('finish_reason') != 'stop' or not isinstance(result, str)
+                            or not result.strip() or len(result.strip()) > 3000):
+                        raise ValueError('Incomplete completion')
+                    return {'prompt': result.strip(), 'mode': body.mode}
+                except (ValueError, KeyError, IndexError, TypeError):
+                    last_error = HTTPException(502, '未获得完整的优化结果，请重新尝试')
+                except HTTPException as error:
+                    if not llm_providers.retryable(error):
+                        raise
+                    last_error = error
+            raise last_error
+    except TimeoutError:
         raise HTTPException(504, '优化等待超时，你的原文已保留，请稍后重试')
-    except httpx.HTTPError:
-        raise HTTPException(502, '暂时无法连接优化服务，请稍后重试')
-    except (ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(502, '未获得完整的优化结果，请重新尝试')
     finally:
         # discard 在元素不存在时也不会报错，适合失败或取消后的幂等清理；remove 则会抛 KeyError。
         active_users.discard(user_id)

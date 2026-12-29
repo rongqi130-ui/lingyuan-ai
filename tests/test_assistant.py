@@ -418,3 +418,83 @@ def test_reference_reuse_preserves_full_prompt_video_frames_and_first_image(env,
     assert ref['input_url'] == '/api/jobs/video-reference/input'
     assert ref['mode'] == 'image_to_video'
     assert 'INTERNAL_SECRET_VIDEO' not in response.text
+
+
+def configure_backup(monkeypatch):
+    monkeypatch.setenv('LLM_BACKUP_NAME', 'Test backup')
+    monkeypatch.setenv('LLM_BACKUP_BASE_URL', 'https://backup.example/v1')
+    monkeypatch.setenv('LLM_BACKUP_API_KEY', 'backup-secret')
+    monkeypatch.setenv('LLM_BACKUP_MODEL', 'backup-model')
+
+
+@pytest.mark.parametrize('primary_status', [403, 429, 503, None])
+def test_provider_auto_failover_and_manual_switch(env, monkeypatch, primary_status):
+    import httpx
+    from backend import llm_providers
+    configure_backup(monkeypatch)
+    real_client = httpx.AsyncClient
+    calls = []
+
+    def handle(request):
+        payload = json.loads(request.content)
+        host = request.url.host
+        calls.append((host, request.headers['authorization'], payload))
+        if host == 'api.groq.com':
+            if primary_status is None:
+                raise httpx.ConnectError('private network details', request=request)
+            return httpx.Response(primary_status, json={'error': 'private detail'})
+        assert 'reasoning_effort' not in payload and payload['max_tokens'] == 2048
+        if not any(m['role'] == 'tool' for m in payload['messages']) and len(calls) == 2:
+            return httpx.Response(200, json=groq_tool_reply([
+                tool_call('fallback-tool', 'list_my_jobs', {'status': 'failed'})]))
+        return httpx.Response(200, json=groq_text_reply('backup works'))
+
+    monkeypatch.setattr(llm_providers.httpx, 'AsyncClient', lambda **kw:
+        real_client(transport=httpx.MockTransport(handle)))
+    status = env['client'].get('/api/assistant/status', headers={'x-test-user': '1'})
+    assert [p['id'] for p in status.json()['providers']] == ['groq', 'backup']
+    assert 'backup-secret' not in status.text and 'backup.example' not in status.text
+    result = post(env['client'], '/api/assistant/chat', {'message': 'test', 'provider': 'auto'})
+    assert result.status_code == 200 and result.json()['fallback'] is True
+    assert result.json()['provider']['id'] == 'backup'
+    assert [v[0] for v in calls] == ['api.groq.com', 'backup.example', 'backup.example']
+    assert calls[0][1] == 'Bearer test-only-dummy-key'
+    assert all(v[1] == 'Bearer backup-secret' for v in calls[1:])
+    assert 'a-fail-1' in calls[-1][2]['messages'][-1]['content']
+    calls.clear()
+    result = post(env['client'], '/api/assistant/chat', {'message': 'manual', 'provider': 'backup'})
+    assert result.status_code == 200 and result.json()['fallback'] is False
+    assert len(calls) == 1 and calls[0][0] == 'backup.example'
+
+
+def test_provider_exhaustion_and_no_implicit_manual_failover(env, monkeypatch):
+    import httpx
+    from backend import llm_providers
+    configure_backup(monkeypatch)
+    real_client = httpx.AsyncClient
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.host)
+        return httpx.Response(403, json={'error': 'private upstream secret'})
+
+    monkeypatch.setattr(llm_providers.httpx, 'AsyncClient', lambda **kw:
+        real_client(transport=httpx.MockTransport(handle)))
+    result = post(env['client'], '/api/assistant/chat', {'message': 'test'})
+    assert result.status_code == 503 and 'private upstream secret' not in result.text
+    assert calls == ['api.groq.com', 'backup.example']
+    assert not assistant.active_users
+    calls.clear()
+    result = post(env['client'], '/api/assistant/chat', {'message': 'manual', 'provider': 'groq'})
+    assert result.status_code == 503 and calls == ['api.groq.com']
+    invalid = post(env['client'], '/api/assistant/chat', {'message': 'test', 'provider': 'https://untrusted.example'})
+    assert invalid.status_code == 422
+
+
+def test_backup_only_and_invalid_endpoint(env, monkeypatch):
+    from backend import llm_providers
+    configure_backup(monkeypatch)
+    monkeypatch.delenv('GROQ_API_KEY')
+    assert [p.id for p in llm_providers.select(assistant=True)] == ['backup']
+    monkeypatch.setenv('LLM_BACKUP_BASE_URL', 'http://remote.example/v1')
+    assert not llm_providers.providers()
