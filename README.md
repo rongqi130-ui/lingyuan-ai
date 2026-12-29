@@ -158,6 +158,23 @@ LLM_BACKUP_API_KEY=
 LLM_BACKUP_MODEL=
 ```
 
+### 网页自定义助手模型
+
+安装者只需一次性设置管理授权码：在本机运行
+`python -c "import secrets; print(secrets.token_urlsafe(36))"`，
+将生成的随机值写入私有 `.env` 的 `LLM_MODEL_ADMIN_TOKEN`，重启应用。Docker 部署也可通过同名环境变量启用。
+授权码至少 32 字符，切勿分享或提交 Git；未设置时，网页管理不可写，自定义模型不会自动调用。
+
+登录后打开右下角创作助手 → **管理模型**：
+填写服务商名称、OpenAI 兼容 API Base URL、模型 ID、API Key 和优先级，保存后点击“测试连接”。
+测试只发送合成请求并检查 Function Calling 格式，不使用实际历史提示词，也不会执行工具。
+本机 Ollama/LM Studio 等可使用 HTTP loopback 地址（无认证时填写 `local`）；其他地址必须使用 HTTPS。
+
+- 每个账号最多保存 4 个模型，支持编辑、删除、启停；优先级数值越小越先使用，自动模式先尝试当前账号的启用模型，再尝试环境变量中默认的 Groq/备用模型。
+- 手动选择只调用该模型；不同服务可能收费，自动回退会将当前对话和必要工具结果发送到下一服务商，仅配置可信服务。
+- 新增/修改/删除/测试都需要管理授权码；正常使用已配置模型无需重新输入。授权码不保存在浏览器中。密钥使用 Fernet 加密后保存于 MySQL，API 不回显。更换授权码后须重新填写各模型 Key 才能使用旧配置；修改 API 地址同样须重新填写 Key。
+- 自定义模型只用于当前账号的创作助手；图片生成的提示词优化器继续使用服务端默认配置。数据库启动时自动新增 `assistant_models` 表，无需改动原作品记录。
+
 Base URL 应包含服务商要求的 API 版本路径、不含 `/chat/completions`。备用模型必须支持 OpenAI 兼容 Chat Completions、Function Calling 和 `max_tokens`。对本机 localhost 服务允许 HTTP，其余端点使用 HTTPS。保存后重启后端（Docker 部署重新创建应用容器）。
 
 - 助手默认「自动切换」：先使用 Groq，发生认证/访问、限流、连接、超时或无效响应错误时尝试备用服务。已执行的工具不会重复执行，当前回复会显示实际使用的模型。

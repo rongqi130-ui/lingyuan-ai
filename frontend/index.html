@@ -16,10 +16,11 @@
   <title>灵元造境 AI · 图像与视频创作平台</title>
   <link rel="icon" href="/favicon.svg?v=lingyuan1" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css?v=accountfallback3">
-  <link rel="stylesheet" href="/assistant.css?v=2">
+  <link rel="stylesheet" href="/assistant.css?v=3">
   <!-- defer 等 HTML 解析完再执行脚本，确保 getElementById 能找到页面控件；脚本保持文档顺序。 -->
   <script src="/app.js?v=assistant1" defer></script>
-  <script src="/assistant.js?v=2" defer></script>
+  <script src="/assistant.js?v=3" defer></script>
+  <script src="/model-settings.js?v=1" defer></script>
   <script src="/pwa.js?v=1" defer></script>
 </head>
 <body>
@@ -181,7 +182,7 @@
       <div><strong>智能创作助手</strong><small id="assistant-status">检索个人提示词 · 查询任务状态</small></div>
       <button type="button" id="assistant-close" class="dialog-close" aria-label="关闭创作助手">×</button>
     </div>
-    <div class="assistant-provider"><label for="assistant-provider">模型服务</label><select id="assistant-provider" disabled><option value="auto">自动切换</option></select></div>
+    <div class="assistant-provider"><label for="assistant-provider">模型服务</label><select id="assistant-provider" disabled><option value="auto">自动切换</option></select><button id="model-settings-open" type="button" class="text-button">管理模型</button></div>
     <div id="assistant-messages" class="assistant-messages" aria-live="polite"></div>
     <div class="assistant-chips" aria-label="快捷提问">
       <button type="button" data-prompt="参考我过去画过的作品，帮我推荐一个适合现在的画面方向">参考我的历史推荐</button>
@@ -194,6 +195,29 @@
       <button type="submit" id="assistant-send" class="primary-button">发送</button>
     </form>
   </aside>
+  <dialog id="model-settings-dialog" aria-labelledby="model-settings-title" class="model-settings">
+    <button id="model-settings-close" type="button" class="dialog-close" aria-label="关闭模型管理">×</button>
+    <h2 id="model-settings-title">自定义模型</h2>
+    <p class="muted small">仅当前账号可用；启用的自定义模型按优先级自动调用，失败时回退到服务端默认模型。</p>
+    <p id="model-settings-message" role="status"></p>
+    <div id="model-settings-list"></div>
+    <form id="model-settings-form">
+      <label for="model-admin-token">管理授权码</label>
+      <input id="model-admin-token" type="password" autocomplete="off" placeholder="安装者设置的授权码" required>
+      <label for="model-name">服务商名称</label>
+      <input id="model-name" required maxlength="80" placeholder="例如 DeepSeek">
+      <label for="model-url">API Base URL</label>
+      <input id="model-url" required maxlength="500" placeholder="https://api.example.com/v1">
+      <label for="model-id">模型 ID</label>
+      <input id="model-id" required maxlength="180" placeholder="例如 deepseek-chat">
+      <label for="model-key">API Key</label>
+      <input id="model-key" type="password" autocomplete="off" maxlength="2048" placeholder="填写密钥；编辑时留空保留">
+      <label for="model-priority">优先级（数字越小越优先）</label>
+      <input id="model-priority" type="number" min="1" max="100" value="10" required>
+      <label class="remember-option"><input id="model-enabled" type="checkbox" checked>启用此模型</label>
+      <div class="model-settings-actions"><button id="model-save" type="submit" class="primary-button">添加模型</button><button id="model-reset" type="button" class="text-button">清空表单</button></div>
+    </form>
+  </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

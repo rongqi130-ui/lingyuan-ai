@@ -29,9 +29,10 @@ def _env(name):
     return os.getenv(name, '').strip()
 
 
-def providers(assistant=False):
-    """Only administrators can configure endpoints and credentials via environment."""
-    result = []
+def providers(assistant=False, user_id=None):
+    """Personal assistant models precede the installation-wide environment defaults."""
+    from . import model_settings
+    result = model_settings.active_providers(user_id) if assistant and user_id is not None else []
     groq_key = _env('GROQ_API_KEY')
     if groq_key:
         model = _env('GROQ_MODEL') or 'openai/gpt-oss-120b'
@@ -57,8 +58,8 @@ def providers(assistant=False):
     return result
 
 
-def select(selection='auto', *, assistant=False):
-    available = providers(assistant)
+def select(selection='auto', *, assistant=False, user_id=None):
+    available = providers(assistant, user_id)
     if selection != 'auto':
         available = [p for p in available if p.id == selection]
     if not available:

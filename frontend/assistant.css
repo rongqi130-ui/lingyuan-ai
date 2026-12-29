@@ -60,3 +60,11 @@
 .assistant-provider { display:flex; gap:8px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--border,#35382e); font-size:.78rem; }
 .assistant-provider label { color:var(--muted,#a7ab9c); flex-shrink:0; }
 .assistant-provider select { min-width:0; flex:1; padding:5px 8px; border:1px solid var(--border,#35382e); border-radius:8px; background:var(--raised,#272b23); color:var(--text,#eceee6); font:inherit; }
+.model-settings { width:min(540px, calc(100vw - 24px)); max-height:90vh; overflow:auto; }
+.model-settings #model-settings-list { display:grid; gap:8px; margin:12px 0; }
+.model-settings .model-entry { border:1px solid var(--border,#35382e); border-radius:9px; padding:10px; overflow-wrap:anywhere; }
+.model-settings .model-entry p { margin:4px 0; }
+.model-settings .model-settings-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:10px; }
+.model-settings #model-settings-form { display:grid; gap:6px; }
+.model-settings #model-settings-form[hidden] { display:none; }
+.model-settings #model-settings-message { overflow-wrap:anywhere; }

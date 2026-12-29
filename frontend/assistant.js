@@ -162,7 +162,6 @@
     try {
       const s = await app.api('/api/assistant/status');
       if (!isCurrent(version)) return;
-      if (!s.configured) { statusEl.textContent = '服务端未配置模型服务，助手暂不可用'; return; }
       const selected = providerSelect.value || 'auto';
       const choices = [el('option', '', '自动切换（主服务优先）')];
       choices[0].value = 'auto';
@@ -174,9 +173,9 @@
       providerSelect.replaceChildren();
       providerSelect.append(...choices);
       providerSelect.value = choices.some(o => o.value === selected) ? selected : 'auto';
-      providerReady = true;
-      providerSelect.disabled = sending;
-      statusEl.textContent = s.vector?.vector_enabled ? '已配置 · 支持历史提示词语义检索' : '已配置 · 工具查询模式';
+      providerReady = !!s.configured;
+      providerSelect.disabled = sending || !providerReady;
+      statusEl.textContent = !s.configured ? '尚未配置模型，请点击管理模型' : s.vector?.vector_enabled ? '已配置 · 支持历史提示词语义检索' : '已配置 · 工具查询模式';
     } catch (e) {
       if (isCurrent(version)) statusEl.textContent = e.message || '状态检查失败';
     }
@@ -184,6 +183,9 @@
 
   window.addEventListener('lingyuan:userchange', () => {
     syncUser();
+    if (!panel.hidden) refreshStatus();
+  });
+  window.addEventListener('lingyuan:modelchange', () => {
     if (!panel.hidden) refreshStatus();
   });
 
