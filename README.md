@@ -1,6 +1,31 @@
 # 灵元造境 AI · Prompt Studio
 
-基于 **FastAPI + MySQL + ComfyUI** 的个人文生图网站。前端使用原生 HTML、CSS 和 JavaScript，由 FastAPI 同源提供，支持桌面和手机。根据本次选择，先交付本地版本，尚未发布到 Sites。
+FastAPI + ComfyUI 的 AI 创作工作台，支持文生图、图生视频、个人作品管理与 RAG 创作助手。
+
+![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB) ![FastAPI](https://img.shields.io/badge/FastAPI-Web%20API-009688) ![ComfyUI](https://img.shields.io/badge/ComfyUI-Workflow-623CE4) ![MySQL](https://img.shields.io/badge/MySQL-8-4479A1)
+
+## 项目亮点
+
+- 通过 ComfyUI 工作流生成图片和视频，使用 WebSocket 获取实时任务状态。
+- MySQL 保存用户、任务及历史，作品随账号隔离，支持下载、复用、回收站与任务恢复。
+- 创作助手通过 Groq Function Calling、Chroma 和 fastembed 查询本人的历史提示词与任务，生成方案由用户确认后提交。
+- 原生 HTML、CSS、JavaScript 前端支持桌面、手机和可安装 PWA。
+
+```mermaid
+flowchart LR
+    U["浏览器 / PWA"] <-->|HTTP / WebSocket| A["FastAPI"]
+    A <--> M["MySQL"]
+    A <--> C["ComfyUI"]
+    A --> S["作品文件存储"]
+    A <--> G["Groq（可选）"]
+    A <--> V["Chroma（可选）"]
+```
+
+## 快速开始
+
+1. 准备 Python、MySQL、ComfyUI 与工作流所需模型，首次安装运行 `setup.cmd`，或按 [部署指南](DEPLOYMENT.md) 配置独立数据库。
+2. 启动 ComfyUI 后双击 `start.cmd`，打开 http://127.0.0.1:8008/ 并注册账号。
+3. 选择创作模式、输入提示词并提交生成任务。
 
 ## 在这台电脑打开
 
@@ -34,7 +59,7 @@
 
 ## 工作流与模型
 
-使用 `E:/123/image_z_image1_turbo.json` 的副本，位于 `backend/workflows/text_to_image.json`。原文件不修改，图生视频暂不在本次范围内。
+仓库中的文生图工作流位于 `backend/workflows/text_to_image.json`。图生视频使用独立的 Wan 工作流，见下方图生视频说明。
 
 | 参数 | 节点 |
 | --- | --- |
@@ -170,3 +195,11 @@ user_profiles 和 daily_checkins 自动创建，后者以用户和日期为联�
 ```
 
 原有 `tests/test_system.py` / `tests/test_optimizer.py` / `tests/test_pwa.py` 仍需本机 33317 MySQL 与 `test_prompt_studio` 测试库才能运行。
+
+## 反馈与协作
+
+- [贡献指南](CONTRIBUTING.md)
+- [问题反馈与使用支持](SUPPORT.md)
+- [安全问题报告](SECURITY.md)
+
+许可条款请向项目维护者确认。

@@ -1,0 +1,38 @@
+name: 问题报告
+description: 提交可复现的问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请先搜索已有 Issues，移除个人信息与敏感数据。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 版本与运行环境
+      description: 请填写项目版本、系统及相关依赖或运行环境。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请列出最少复现步骤与前置条件。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 脱敏证据（可选）
+      description: 日志片段、截图或其他相关信息。请先去除敏感信息。
